@@ -20,13 +20,6 @@ Optional socket configuration:
 VITE_SOCKET_URL=http://localhost:6001
 ```
 
-Production values for the packaged Android app:
-
-```bash
-VITE_API_BASE_URL=https://api.tibayahome.com/api/v1
-VITE_SOCKET_URL=https://api.tibayahome.com/realtime
-```
-
 ## Development
 
 ```bash
