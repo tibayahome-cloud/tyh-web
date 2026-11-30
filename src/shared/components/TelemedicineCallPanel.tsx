@@ -57,15 +57,26 @@ const loadJitsiScript = (domain: string): Promise<void> => {
   });
 };
 
+/**
+ * For a patient who joins from the link in their SMS, with no account: the session comes from the link instead of the
+ * signed-in routes. Everything else about the call is the same.
+ */
+export type LinkSession = {
+  join: () => Promise<TelemedicineSessionJoin>;
+  confirmJoined: () => void;
+  displayName: string;
+};
+
 type TelemedicineCallPanelProps = {
   bookingId: string;
   onLeave: () => void;
+  linkSession?: LinkSession;
 };
 
 // Self-hosted Jitsi, backend-issued opaque room + short-lived JWT (see the Telemedicine Plan's
 // session-boundary decisions). This component never invents a room name or token itself -- it
 // only renders what useJoinSessionMutation returns.
-export const TelemedicineCallPanel = ({ bookingId, onLeave }: TelemedicineCallPanelProps) => {
+export const TelemedicineCallPanel = ({ bookingId, onLeave, linkSession }: TelemedicineCallPanelProps) => {
   const { user } = useAuth();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const apiRef = useRef<JitsiMeetExternalAPIInstance | null>(null);
@@ -113,7 +124,7 @@ export const TelemedicineCallPanel = ({ bookingId, onLeave }: TelemedicineCallPa
 
     const setup = async () => {
       try {
-        const join = await joinMutation.mutateAsync(bookingId);
+        const join = linkSession ? await linkSession.join() : await joinMutation.mutateAsync(bookingId);
         if (cancelled) return;
         setJoinDetails(join);
         await loadJitsiScript(join.domain);
@@ -126,7 +137,7 @@ export const TelemedicineCallPanel = ({ bookingId, onLeave }: TelemedicineCallPa
           parentNode: containerRef.current,
           width: "100%",
           height: "100%",
-          userInfo: { displayName: user?.fullName ?? "Participant" },
+          userInfo: { displayName: linkSession?.displayName || user?.fullName || "Participant" },
           // Without disableDeepLinking a phone browser can show "open in the app / download the app"
           // instead of the call. The room and token belong to this site, so the app could not open it.
           configOverwrite: { prejoinPageEnabled: false, disableDeepLinking: true },
@@ -146,7 +157,8 @@ export const TelemedicineCallPanel = ({ bookingId, onLeave }: TelemedicineCallPa
         // Jitsi deployment being down, etc. can all fail silently after the token is minted).
         const refreshAlone = () => setAlone((api.getNumberOfParticipants?.() ?? 1) <= 1);
         const handleJoined = () => {
-          confirmJoinMutation.mutate(bookingId);
+          if (linkSession) linkSession.confirmJoined();
+          else confirmJoinMutation.mutate(bookingId);
           refreshAlone();
         };
         api.addEventListener("participantJoined", refreshAlone);
