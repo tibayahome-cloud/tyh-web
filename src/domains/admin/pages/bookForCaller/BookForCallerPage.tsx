@@ -1,6 +1,6 @@
 import classNames from "classnames";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, MessageCircle, RotateCcw } from "lucide-react";
 
@@ -8,7 +8,8 @@ import { Button } from "../../../../shared/components/Button";
 import { Input } from "../../../../shared/components/Input";
 import { Skeleton } from "../../../../shared/components/Skeleton";
 import { createStaffBooking, fetchSlotDoctors, fetchStaffServices, findCaller, type FinderService } from "../../../../shared/libs/staffBooking";
-import { useAvailableSlots, useRemoteFacilities } from "../../../../shared/hooks/useTelemedicine";
+import { useAvailableSlots } from "../../../../shared/hooks/useTelemedicine";
+import { discoverRemoteFacilities } from "../../../../shared/libs/telemedicine";
 import { getApiError } from "../../../../shared/utils/errors";
 import { normalizeMpesaPhone } from "../../../../shared/utils/mpesaPhone";
 import {
@@ -340,6 +341,17 @@ const ServiceRow = ({ service, checked, onChoose, lead }: { service: FinderServi
   />
 );
 
+/**
+ * The clinics for a service, with each one's earliest time. The earliest time is only worked out when asked for; without
+ * it every clinic reads as having no times. Shared so the service step can start loading it the moment a service is
+ * chosen, and the next step opens with it ready.
+ */
+const clinicsQuery = (serviceId: string) => ({
+  queryKey: ["staff", "remote-facilities", serviceId, "earliest"] as const,
+  queryFn: () => discoverRemoteFacilities(serviceId, undefined, { ranking: "earliest_slot" }),
+  staleTime: 60_000
+});
+
 const ServiceStep = ({ draft, update, onBack, onNext }: StepProps & { onBack: () => void; onNext: () => void }) => {
   const catalogue = useQuery({ queryKey: ["staff", "services"], queryFn: fetchStaffServices, staleTime: 5 * 60_000 });
   const [view, setView] = useState<"suggestions" | "browse">("suggestions");
@@ -364,7 +376,9 @@ const ServiceStep = ({ draft, update, onBack, onNext }: StepProps & { onBack: ()
     (service) => service.categoryId === openGroup?.id && (!specialtyId || service.specialtyId === specialtyId)
   );
 
+  const queryClient = useQueryClient();
   const choose = (service: FinderService) => {
+    void queryClient.prefetchQuery(clinicsQuery(service.id));
     if (draft.service?.id === service.id) return;
     // A different service means different clinics, prices and times.
     update({ service: { id: service.id, name: service.name }, facility: null, startAt: null, doctor: null, agreed: false });
@@ -545,7 +559,7 @@ const TimeStep = ({
   onBack,
   onNext
 }: StepProps & { problem: string | null; onBack: () => void; onNext: () => void }) => {
-  const facilities = useRemoteFacilities(draft.service?.id ?? null);
+  const facilities = useQuery({ ...clinicsQuery(draft.service?.id ?? ""), enabled: Boolean(draft.service) });
   const sorted = useMemo(
     () =>
       [...(facilities.data ?? [])].sort((a, b) => {
@@ -630,7 +644,6 @@ const TimeStep = ({
                 key={facility.id}
                 name="facility"
                 checked={draft.facility?.id === facility.id}
-                disabled={!facility.earliestAvailableAt}
                 onChange={() =>
                   update({
                     facility: {
@@ -652,7 +665,7 @@ const TimeStep = ({
                     {money(facility.priceCents, facility.currency)}.{" "}
                     {facility.earliestAvailableAt
                       ? `Earliest ${dayAndTimeLabel(facility.earliestAvailableAt, facility.timezone ?? TELEMEDICINE_DEFAULT_TIMEZONE)}`
-                      : "No open times"}
+                      : "No open times in the next 7 days"}
                   </>
                 }
               />
