@@ -24,9 +24,16 @@ import { CallSlip, STEPS, type StepIndex } from "./CallSlip";
 import { emptyDraft, loadDraft, money, saveBooked, saveDraft, type CallDraft } from "./draft";
 import { groupLabel, matchServices } from "./serviceFinder";
 
-const DAYS_SHOWN = 14;
-// How far ahead staff can pick a date when a caller asks for one beyond the next two weeks.
-const LATEST_DATE_DAYS = 90;
+// One week at a time: the open-times request is limited to a week (and to 45 days ahead, below).
+const DAYS_SHOWN = 7;
+// The furthest ahead open times can be asked for.
+const LATEST_DATE_DAYS = 45;
+
+/** A calendar date n days after another (n may be negative), as YYYY-MM-DD. */
+const addDays = (date: string, n: number) => {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + n)).toISOString().slice(0, 10);
+};
 
 
 const focusRing = "focus:outline-none focus-visible:ring-2 focus-visible:ring-tiba-blue focus-visible:ring-offset-1";
@@ -591,17 +598,26 @@ const TimeStep = ({
 
   const timezone = draft.facility?.timezone ?? TELEMEDICINE_DEFAULT_TIMEZONE;
   const today = facilityToday(timezone);
-  const latestDate = useMemo(() => facilityLocalDateRange(today, LATEST_DATE_DAYS + 1).pop() ?? today, [today]);
-  // The two weeks shown start today, or on the date staff picked for a caller who wants a later day.
+  const latestDate = addDays(today, LATEST_DATE_DAYS);
+  // The week shown starts today, or on the date staff moved to for a caller who wants a later day.
   const [fromDate, setFromDate] = useState<string | null>(null);
-  const windowStart = fromDate && fromDate > today ? fromDate : today;
-  const days = useMemo(() => facilityLocalDateRange(windowStart, DAYS_SHOWN), [windowStart]);
+  const [day, setDay] = useState<string | null>(null);
+  const windowStart = fromDate && fromDate > today ? (fromDate > latestDate ? latestDate : fromDate) : today;
+  const days = useMemo(
+    () => facilityLocalDateRange(windowStart, DAYS_SHOWN).filter((date) => date <= latestDate),
+    [windowStart, latestDate]
+  );
+  const nextWeek = addDays(windowStart, DAYS_SHOWN);
+  const moveTo = (date: string | null) => {
+    setFromDate(date);
+    setDay(date);
+    update({ startAt: null, doctor: null, agreed: false });
+  };
   const slots = useAvailableSlots(draft.facility?.id ?? null, draft.facility?.facilityServiceId ?? null, days[0] ?? null, days[days.length - 1], {
     enabled: Boolean(draft.facility)
   });
   const byDay = useMemo(() => groupSlotsByFacilityLocalDate(slots.data?.slots ?? [], timezone), [slots.data, timezone]);
   const firstOpenDay = days.find((day) => (byDay.get(day)?.length ?? 0) > 0) ?? null;
-  const [day, setDay] = useState<string | null>(null);
   const shownDay = day && (byDay.get(day)?.length ?? 0) > 0 ? day : firstOpenDay;
 
   const doctors = useQuery({
@@ -694,8 +710,8 @@ const TimeStep = ({
             </Notice>
           ) : !firstOpenDay ? (
             <Notice tone="info">
-              {draft.facility.name} has no open times {windowStart === today ? "in the next two weeks" : "in these two weeks"}. Pick
-              another date below, or another clinic above.
+              {draft.facility.name} has no open times {windowStart === today ? "this week" : "in this week"}. Try the next week or another
+              date below, or another clinic above.
             </Notice>
           ) : (
             <>
@@ -751,33 +767,29 @@ const TimeStep = ({
           )}
           <div className="flex flex-wrap items-end gap-3">
             <label className="block text-sm font-medium text-slate-700">
-              Another date
+              Date
               <input
                 type="date"
                 min={today}
                 max={latestDate}
-                value={fromDate ?? ""}
+                value={shownDay ?? windowStart}
                 onChange={(event) => {
                   const picked = event.target.value;
                   if (!picked || picked < today || picked > latestDate) return;
-                  setFromDate(picked);
-                  setDay(picked);
-                  update({ startAt: null, doctor: null, agreed: false });
+                  moveTo(picked === today ? null : picked);
                 }}
                 className={`mt-1 block h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 ${focusRing}`}
               />
             </label>
-            {windowStart !== today && (
-              <button
-                type="button"
-                onClick={() => {
-                  setFromDate(null);
-                  setDay(null);
-                }}
-                className={`min-h-[44px] text-sm font-semibold text-tiba-blue underline ${focusRing}`}
-              >
-                Back to the next two weeks
-              </button>
+            {windowStart > today && (
+              <Button type="button" variant="outline" size="sm" className="min-h-[44px]" onClick={() => moveTo(addDays(windowStart, -DAYS_SHOWN) > today ? addDays(windowStart, -DAYS_SHOWN) : null)}>
+                Earlier
+              </Button>
+            )}
+            {nextWeek <= latestDate && (
+              <Button type="button" variant="outline" size="sm" className="min-h-[44px]" onClick={() => moveTo(nextWeek)}>
+                Next week
+              </Button>
             )}
           </div>
         </div>
