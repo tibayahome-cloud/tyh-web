@@ -1,6 +1,6 @@
 import classNames from "classnames";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, MessageCircle, RotateCcw } from "lucide-react";
 
@@ -8,7 +8,8 @@ import { Button } from "../../../../shared/components/Button";
 import { Input } from "../../../../shared/components/Input";
 import { Skeleton } from "../../../../shared/components/Skeleton";
 import { createStaffBooking, fetchSlotDoctors, fetchStaffServices, findCaller, type FinderService } from "../../../../shared/libs/staffBooking";
-import { useAvailableSlots, useRemoteFacilities } from "../../../../shared/hooks/useTelemedicine";
+import { useAvailableSlots } from "../../../../shared/hooks/useTelemedicine";
+import { discoverRemoteFacilities } from "../../../../shared/libs/telemedicine";
 import { getApiError } from "../../../../shared/utils/errors";
 import { normalizeMpesaPhone } from "../../../../shared/utils/mpesaPhone";
 import {
@@ -24,6 +25,8 @@ import { emptyDraft, loadDraft, money, saveBooked, saveDraft, type CallDraft } f
 import { groupLabel, matchServices } from "./serviceFinder";
 
 const DAYS_SHOWN = 14;
+// How far ahead staff can pick a date when a caller asks for one beyond the next two weeks.
+const LATEST_DATE_DAYS = 90;
 
 
 const focusRing = "focus:outline-none focus-visible:ring-2 focus-visible:ring-tiba-blue focus-visible:ring-offset-1";
@@ -340,6 +343,17 @@ const ServiceRow = ({ service, checked, onChoose, lead }: { service: FinderServi
   />
 );
 
+/**
+ * The clinics for a service, with each one's earliest time. The earliest time is only worked out when asked for; without
+ * it every clinic reads as having no times. Shared so the service step can start loading it the moment a service is
+ * chosen, and the next step opens with it ready.
+ */
+const clinicsQuery = (serviceId: string) => ({
+  queryKey: ["staff", "remote-facilities", serviceId, "earliest"] as const,
+  queryFn: () => discoverRemoteFacilities(serviceId, undefined, { ranking: "earliest_slot" }),
+  staleTime: 60_000
+});
+
 const ServiceStep = ({ draft, update, onBack, onNext }: StepProps & { onBack: () => void; onNext: () => void }) => {
   const catalogue = useQuery({ queryKey: ["staff", "services"], queryFn: fetchStaffServices, staleTime: 5 * 60_000 });
   const [view, setView] = useState<"suggestions" | "browse">("suggestions");
@@ -364,7 +378,9 @@ const ServiceStep = ({ draft, update, onBack, onNext }: StepProps & { onBack: ()
     (service) => service.categoryId === openGroup?.id && (!specialtyId || service.specialtyId === specialtyId)
   );
 
+  const queryClient = useQueryClient();
   const choose = (service: FinderService) => {
+    void queryClient.prefetchQuery(clinicsQuery(service.id));
     if (draft.service?.id === service.id) return;
     // A different service means different clinics, prices and times.
     update({ service: { id: service.id, name: service.name }, facility: null, startAt: null, doctor: null, agreed: false });
@@ -545,7 +561,7 @@ const TimeStep = ({
   onBack,
   onNext
 }: StepProps & { problem: string | null; onBack: () => void; onNext: () => void }) => {
-  const facilities = useRemoteFacilities(draft.service?.id ?? null);
+  const facilities = useQuery({ ...clinicsQuery(draft.service?.id ?? ""), enabled: Boolean(draft.service) });
   const sorted = useMemo(
     () =>
       [...(facilities.data ?? [])].sort((a, b) => {
@@ -574,7 +590,12 @@ const TimeStep = ({
   }, [sorted]);
 
   const timezone = draft.facility?.timezone ?? TELEMEDICINE_DEFAULT_TIMEZONE;
-  const days = useMemo(() => facilityLocalDateRange(facilityToday(timezone), DAYS_SHOWN), [timezone]);
+  const today = facilityToday(timezone);
+  const latestDate = useMemo(() => facilityLocalDateRange(today, LATEST_DATE_DAYS + 1).pop() ?? today, [today]);
+  // The two weeks shown start today, or on the date staff picked for a caller who wants a later day.
+  const [fromDate, setFromDate] = useState<string | null>(null);
+  const windowStart = fromDate && fromDate > today ? fromDate : today;
+  const days = useMemo(() => facilityLocalDateRange(windowStart, DAYS_SHOWN), [windowStart]);
   const slots = useAvailableSlots(draft.facility?.id ?? null, draft.facility?.facilityServiceId ?? null, days[0] ?? null, days[days.length - 1], {
     enabled: Boolean(draft.facility)
   });
@@ -630,7 +651,6 @@ const TimeStep = ({
                 key={facility.id}
                 name="facility"
                 checked={draft.facility?.id === facility.id}
-                disabled={!facility.earliestAvailableAt}
                 onChange={() =>
                   update({
                     facility: {
@@ -652,7 +672,7 @@ const TimeStep = ({
                     {money(facility.priceCents, facility.currency)}.{" "}
                     {facility.earliestAvailableAt
                       ? `Earliest ${dayAndTimeLabel(facility.earliestAvailableAt, facility.timezone ?? TELEMEDICINE_DEFAULT_TIMEZONE)}`
-                      : "No open times"}
+                      : "No open times in the next 7 days"}
                   </>
                 }
               />
@@ -673,7 +693,10 @@ const TimeStep = ({
               </button>
             </Notice>
           ) : !firstOpenDay ? (
-            <Notice tone="info">{draft.facility.name} has no open times in the next two weeks. Choose another clinic above.</Notice>
+            <Notice tone="info">
+              {draft.facility.name} has no open times {windowStart === today ? "in the next two weeks" : "in these two weeks"}. Pick
+              another date below, or another clinic above.
+            </Notice>
           ) : (
             <>
               <div role="tablist" aria-label="Day" className="flex gap-2 overflow-x-auto pb-1">
@@ -726,6 +749,37 @@ const TimeStep = ({
               </div>
             </>
           )}
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="block text-sm font-medium text-slate-700">
+              Another date
+              <input
+                type="date"
+                min={today}
+                max={latestDate}
+                value={fromDate ?? ""}
+                onChange={(event) => {
+                  const picked = event.target.value;
+                  if (!picked || picked < today || picked > latestDate) return;
+                  setFromDate(picked);
+                  setDay(picked);
+                  update({ startAt: null, doctor: null, agreed: false });
+                }}
+                className={`mt-1 block h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 ${focusRing}`}
+              />
+            </label>
+            {windowStart !== today && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFromDate(null);
+                  setDay(null);
+                }}
+                className={`min-h-[44px] text-sm font-semibold text-tiba-blue underline ${focusRing}`}
+              >
+                Back to the next two weeks
+              </button>
+            )}
+          </div>
         </div>
       )}
 

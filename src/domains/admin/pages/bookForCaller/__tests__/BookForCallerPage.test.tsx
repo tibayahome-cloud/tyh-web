@@ -11,10 +11,13 @@ const lib = vi.hoisted(() => ({ findCaller: vi.fn(), fetchSlotDoctors: vi.fn(), 
 vi.mock("../../../../../shared/libs/staffBooking", () => lib);
 
 const slotTime = "2026-12-02T07:00:00.000Z"; // 10:00 in Nairobi
-const tm = vi.hoisted(() => ({ facilities: [] as unknown[], slots: [] as unknown[] }));
+const tm = vi.hoisted(() => ({ facilities: [] as unknown[], slots: [] as unknown[], slotStarts: [] as unknown[] }));
+const discover = vi.hoisted(() => vi.fn());
+vi.mock("../../../../../shared/libs/telemedicine", () => ({ discoverRemoteFacilities: discover }));
 vi.mock("../../../../../shared/hooks/useTelemedicine", () => ({
-  useRemoteFacilities: () => ({ data: tm.facilities, isLoading: false, isError: false, refetch: vi.fn() }),
-  useAvailableSlots: () => ({ data: { slots: tm.slots, timezone: "Africa/Nairobi" }, isLoading: false, isError: false, refetch: vi.fn() })
+  useAvailableSlots: (_facility: unknown, _service: unknown, startDate: unknown) => (
+    tm.slotStarts.push(startDate), { data: { slots: tm.slots, timezone: "Africa/Nairobi" }, isLoading: false, isError: false, refetch: vi.fn() }
+  )
 }));
 
 import BookForCallerPage from "../BookForCallerPage";
@@ -106,6 +109,7 @@ beforeEach(() => {
   lib.createStaffBooking.mockReset();
   lib.fetchStaffServices.mockReset().mockResolvedValue(catalogue());
   tm.facilities = [clinic];
+  discover.mockReset().mockImplementation(async () => tm.facilities);
   tm.slots = [{ startAt: slotTime, endAt: "2026-12-02T07:30:00.000Z" }];
 });
 
@@ -171,8 +175,8 @@ describe("service, time and doctor", () => {
     fireEvent.click(await screen.findByRole("radio", { name: /^General consultation/ }));
     next(/Continue to time and doctor/);
 
-    expect(screen.getByText(/The earliest we have is/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("radio", { name: /^10:00/ }));
+    expect(await screen.findByText(/The earliest we have is/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("radio", { name: /^10:00/ }));
     await waitFor(() => expect(screen.getByRole("radio", { name: "Dr Achieng" })).toBeChecked());
     expect(screen.getByRole("button", { name: /Continue to agreement/ })).toBeEnabled();
   });
@@ -184,7 +188,7 @@ describe("service, time and doctor", () => {
     next(/Continue to service/);
     fireEvent.click(await screen.findByRole("radio", { name: /^General consultation/ }));
     next(/Continue to time and doctor/);
-    fireEvent.click(screen.getByRole("radio", { name: /^10:00/ }));
+    fireEvent.click(await screen.findByRole("radio", { name: /^10:00/ }));
 
     expect(await screen.findByText(/Nobody is free at this time any more. Choose another time/)).toBeInTheDocument();
   });
@@ -197,8 +201,47 @@ describe("service, time and doctor", () => {
     fireEvent.click(await screen.findByRole("radio", { name: /^General consultation/ }));
     next(/Continue to time and doctor/);
 
-    fireEvent.click(screen.getByRole("button", { name: "Choose another service" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Choose another service" }));
     expect(screen.getByText(/What is the problem\? Tell me in your own words/)).toBeInTheDocument();
+  });
+});
+
+describe("clinics", () => {
+  it("asks the server for each clinic's earliest time, lists those with times first, and keeps the rest choosable", async () => {
+    tm.facilities = [
+      { ...clinic, id: "fac-none", name: "Quiet Clinic", earliestAvailableAt: null, availableSlotCount: 0 },
+      clinic
+    ];
+    renderPage();
+    await fillCaller();
+    next(/Continue to service/);
+    fireEvent.click(await screen.findByRole("radio", { name: /^General consultation/ }));
+    next(/Continue to time and doctor/);
+
+    await screen.findByText(/The earliest we have is/);
+    expect(discover).toHaveBeenCalledWith("svc-1", undefined, { ranking: "earliest_slot" });
+    const clinics = screen.getAllByRole("radio").filter((radio) => /Clinic/.test(radio.closest("label")?.textContent ?? ""));
+    expect(clinics[0].closest("label")).toHaveTextContent("Mwangaza Clinic");
+    expect(clinics[1].closest("label")).toHaveTextContent("No open times in the next 7 days");
+    expect(clinics[1]).toBeEnabled();
+  });
+});
+
+describe("dates", () => {
+  it("lets staff pick a later date, then shows the two weeks from that day, and come back", async () => {
+    renderPage();
+    await fillCaller();
+    next(/Continue to service/);
+    fireEvent.click(await screen.findByRole("radio", { name: /^General consultation/ }));
+    next(/Continue to time and doctor/);
+    await screen.findByText(/The earliest we have is/);
+
+    const later = new Date(Date.now() + 21 * 86_400_000).toISOString().slice(0, 10);
+    fireEvent.change(screen.getByLabelText("Another date"), { target: { value: later } });
+
+    await waitFor(() => expect(tm.slotStarts.at(-1)).toBe(later));
+    fireEvent.click(screen.getByRole("button", { name: "Back to the next two weeks" }));
+    await waitFor(() => expect(tm.slotStarts.at(-1)).not.toBe(later));
   });
 });
 
