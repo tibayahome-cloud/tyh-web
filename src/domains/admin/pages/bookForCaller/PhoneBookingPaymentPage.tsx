@@ -10,6 +10,7 @@ import { Input } from "../../../../shared/components/Input";
 import { Skeleton } from "../../../../shared/components/Skeleton";
 import { releaseHold } from "../../../../shared/libs/telemedicine";
 import { fetchStaffPayment, sendStaffPaymentPrompt, type StaffPaymentState } from "../../../../shared/libs/staffBooking";
+import { bookingReference } from "../../../../shared/utils/bookingReference";
 import { getApiError } from "../../../../shared/utils/errors";
 import { normalizeMpesaPhone } from "../../../../shared/utils/mpesaPhone";
 import { formatTelemedicineDateTime } from "../../../../shared/utils/telemedicine";
@@ -310,7 +311,7 @@ const PhoneBookingPaymentPage = () => {
       <div>
         <h1 className="text-xl font-semibold text-slate-900">Book for a caller</h1>
         <p className="text-sm text-slate-600">
-          {draft.callerName ? `${draft.callerName}, ` : ""}booking {bookingId.slice(0, 8).toUpperCase()}
+          {draft.callerName ? `${draft.callerName}, ` : ""}booking {bookingReference(bookingId)}
         </p>
       </div>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
