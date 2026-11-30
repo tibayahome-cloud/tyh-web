@@ -181,3 +181,10 @@ export const fetchUnreadMessageCount = async (): Promise<number> => {
 export const markThreadRead = async (threadId: string): Promise<void> => {
   await api.post(`/messaging/threads/${threadId}/read`);
 };
+
+/** For a provider: the admins of their own facility they can start a conversation with (empty for anyone else). */
+export const fetchFacilityContacts = async (): Promise<SupportContact[]> => {
+  const response = await api.get("/messaging/facility/contacts");
+  const data = response.data?.data;
+  return normalizeContacts(Array.isArray(data) ? data : [], "admin");
+};
