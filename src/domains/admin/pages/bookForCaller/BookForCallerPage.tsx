@@ -8,7 +8,8 @@ import { Button } from "../../../../shared/components/Button";
 import { Input } from "../../../../shared/components/Input";
 import { Skeleton } from "../../../../shared/components/Skeleton";
 import { createStaffBooking, fetchSlotDoctors, fetchStaffServices, findCaller, type FinderService } from "../../../../shared/libs/staffBooking";
-import { useAvailableSlots, useRemoteFacilities } from "../../../../shared/hooks/useTelemedicine";
+import { useAvailableSlots } from "../../../../shared/hooks/useTelemedicine";
+import { discoverRemoteFacilities } from "../../../../shared/libs/telemedicine";
 import { getApiError } from "../../../../shared/utils/errors";
 import { normalizeMpesaPhone } from "../../../../shared/utils/mpesaPhone";
 import {
@@ -545,7 +546,12 @@ const TimeStep = ({
   onBack,
   onNext
 }: StepProps & { problem: string | null; onBack: () => void; onNext: () => void }) => {
-  const facilities = useRemoteFacilities(draft.service?.id ?? null);
+  // The earliest time is only worked out when asked for; without it every clinic reads as having no times.
+  const facilities = useQuery({
+    queryKey: ["staff", "remote-facilities", draft.service?.id, "earliest"],
+    queryFn: () => discoverRemoteFacilities(draft.service!.id, undefined, { ranking: "earliest_slot" }),
+    enabled: Boolean(draft.service)
+  });
   const sorted = useMemo(
     () =>
       [...(facilities.data ?? [])].sort((a, b) => {
@@ -630,7 +636,6 @@ const TimeStep = ({
                 key={facility.id}
                 name="facility"
                 checked={draft.facility?.id === facility.id}
-                disabled={!facility.earliestAvailableAt}
                 onChange={() =>
                   update({
                     facility: {
@@ -652,7 +657,7 @@ const TimeStep = ({
                     {money(facility.priceCents, facility.currency)}.{" "}
                     {facility.earliestAvailableAt
                       ? `Earliest ${dayAndTimeLabel(facility.earliestAvailableAt, facility.timezone ?? TELEMEDICINE_DEFAULT_TIMEZONE)}`
-                      : "No open times"}
+                      : "No open times in the next 7 days"}
                   </>
                 }
               />
