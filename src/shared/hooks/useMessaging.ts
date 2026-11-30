@@ -6,17 +6,19 @@ import {
   postThreadMessage,
   createThread,
   fetchSupportContacts,
+  fetchFacilityContacts,
   fetchUnreadMessageCount,
   markThreadRead
 } from "../libs/messaging";
-import type { CreateThreadInput, SupportContactsResponse } from "../libs/messaging";
+import type { CreateThreadInput, SupportContact, SupportContactsResponse } from "../libs/messaging";
 
 export const messagingKeys = {
   all: ["messaging"] as const,
   threads: () => ["messaging", "threads"] as const,
   messages: (threadId: string) => ["messaging", "threads", threadId, "messages"] as const,
   unread: () => ["messaging", "unread-count"] as const,
-  supportContacts: (scope: string) => ["messaging", "support", "contacts", scope] as const
+  supportContacts: (scope: string) => ["messaging", "support", "contacts", scope] as const,
+  facilityContacts: () => ["messaging", "facility", "contacts"] as const
 };
 
 export const useThreads = () => {
@@ -76,6 +78,15 @@ export const useSupportContacts = (scope: "client_support" | "provider_support")
     staleTime: 5 * 60 * 1000
   });
 };
+
+/** For a provider: the admins of their own facility, who they can start a conversation with. */
+export const useFacilityContacts = (enabled = true) =>
+  useQuery<SupportContact[]>({
+    queryKey: messagingKeys.facilityContacts(),
+    queryFn: fetchFacilityContacts,
+    enabled,
+    staleTime: 5 * 60 * 1000
+  });
 
 /** The number on the Inbox badge: unread messages as the server counts them, so it survives a reload and a closed tab. */
 export const useUnreadMessageCount = (enabled = true) =>
