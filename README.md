@@ -29,15 +29,6 @@ npm run test       # vitest unit + component tests
 npm run playwright # Playwright e2e (requires dev server running)
 ```
 
-For Playwright, ensure the dev server is running (defaults to `http://localhost:5173`) or set `PLAYWRIGHT_BASE_URL`.
-
-## Android Packaging With Capacitor
-
-This project can be packaged as an Android APK without rebuilding it as a native app. Capacitor wraps the production `dist/` build in an Android WebView shell while the backend remains hosted at:
-
-```bash
-https://api.tibayahome.com/api/v1
-```
 
 Typical flow:
 
