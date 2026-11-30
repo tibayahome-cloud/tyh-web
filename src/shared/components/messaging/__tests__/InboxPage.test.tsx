@@ -3,7 +3,7 @@
  * button, helpful empty states, and a new-conversation sheet that names people, services and days instead of ids.
  */
 
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   threads: [] as unknown[],
   bookings: [] as unknown[],
+  facility: [] as { id: string; name: string; role: "admin" }[],
   create: vi.fn(),
   markRead: vi.fn()
 }));
@@ -31,6 +32,7 @@ vi.mock("../../../hooks/useMessaging", () => ({
   useThreadMessages: () => ({ data: { pages: [{ data: [] }] }, isLoading: false, hasNextPage: false, fetchNextPage: vi.fn() }),
   useSendMessage: () => ({ mutate: vi.fn() }),
   useCreateThread: () => ({ mutateAsync: state.create, isPending: false }),
+  useFacilityContacts: (enabled: boolean) => ({ data: enabled ? state.facility : undefined }),
   useMarkThreadRead: () => ({ mutate: state.markRead })
 }));
 vi.mock("../../ToastProvider", () => ({ useToast: () => ({ showToast: vi.fn() }) }));
@@ -63,6 +65,7 @@ const renderInbox = (path = "/pro/inbox", role: "provider" | "client" = "provide
 beforeEach(() => {
   state.threads = [];
   state.bookings = [];
+  state.facility = [];
   state.create.mockReset();
   state.markRead.mockReset();
 });
@@ -280,5 +283,69 @@ describe("New message", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "New message" })[0]);
 
     expect(screen.getByText(/You have no bookings with clients yet/)).toBeInTheDocument();
+  });
+});
+
+describe("New message to my facility", () => {
+  const admin = { id: "fa-1", name: "Grace Admin", role: "admin" as const };
+  const openNewMessage = () => fireEvent.click(screen.getAllByRole("button", { name: "New message" })[0]);
+
+  it("lets a provider write to the admin of their facility, chosen for them when there is only one", () => {
+    state.facility = [admin];
+    state.create.mockResolvedValue({ id: "new-thread" });
+    renderInbox();
+    openNewMessage();
+
+    fireEvent.click(screen.getByRole("radio", { name: "My facility" }));
+    expect(screen.getByRole("radio", { name: /Grace Admin/ })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Start conversation" }));
+
+    expect(state.create).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: "admin", participants: [{ userId: "fa-1", roleHint: "admin" }] })
+    );
+  });
+
+  it("asks which admin when the facility has more than one", () => {
+    state.facility = [admin, { id: "fa-2", name: "Peter Admin", role: "admin" }];
+    renderInbox();
+    openNewMessage();
+
+    fireEvent.click(screen.getByRole("radio", { name: "My facility" }));
+
+    expect(screen.getByRole("button", { name: "Start conversation" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("radio", { name: /Peter Admin/ }));
+    expect(screen.getByRole("button", { name: "Start conversation" })).toBeEnabled();
+  });
+
+  it("opens the conversation already going with the admin instead of starting another", () => {
+    state.facility = [admin];
+    state.threads = [
+      {
+        id: "t-admin",
+        title: null,
+        participants: [{ userId: "me" }, { userId: "fa-1", user: { fullName: "Grace Admin" } }],
+        messages: [],
+        unreadCount: 0
+      }
+    ];
+    renderInbox();
+    openNewMessage();
+
+    fireEvent.click(screen.getByRole("radio", { name: "My facility" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open conversation" }));
+
+    expect(state.create).not.toHaveBeenCalled();
+  });
+
+  it("is not offered to a provider with no facility admin, or to a client", () => {
+    renderInbox();
+    openNewMessage();
+    expect(screen.queryByRole("radio", { name: "My facility" })).not.toBeInTheDocument();
+    cleanup();
+
+    state.facility = [admin];
+    renderInbox("/pro/inbox", "client");
+    openNewMessage();
+    expect(screen.queryByRole("radio", { name: "My facility" })).not.toBeInTheDocument();
   });
 });
