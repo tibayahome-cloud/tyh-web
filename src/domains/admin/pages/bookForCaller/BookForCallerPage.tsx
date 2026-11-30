@@ -2,14 +2,12 @@ import classNames from "classnames";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { AlertTriangle, CheckCircle2, MessageCircle, RotateCcw, Search } from "lucide-react";
+import { AlertTriangle, CheckCircle2, MessageCircle, RotateCcw } from "lucide-react";
 
 import { Button } from "../../../../shared/components/Button";
 import { Input } from "../../../../shared/components/Input";
 import { Skeleton } from "../../../../shared/components/Skeleton";
-import api from "../../../../shared/libs/api";
-import { buildFieldParams, svcCard } from "../../../../shared/libs/fieldInclude";
-import { createStaffBooking, fetchSlotDoctors, findCaller } from "../../../../shared/libs/staffBooking";
+import { createStaffBooking, fetchSlotDoctors, fetchStaffServices, findCaller, type FinderService } from "../../../../shared/libs/staffBooking";
 import { useAvailableSlots, useRemoteFacilities } from "../../../../shared/hooks/useTelemedicine";
 import { getApiError } from "../../../../shared/utils/errors";
 import { normalizeMpesaPhone } from "../../../../shared/utils/mpesaPhone";
@@ -23,10 +21,10 @@ import {
 } from "../../../../shared/utils/telemedicine";
 import { CallSlip, STEPS, type StepIndex } from "./CallSlip";
 import { emptyDraft, loadDraft, money, saveBooked, saveDraft, type CallDraft } from "./draft";
+import { groupLabel, matchServices } from "./serviceFinder";
 
 const DAYS_SHOWN = 14;
 
-type RemoteService = { id: string; name: string; remote_capable?: boolean; active?: boolean };
 
 const focusRing = "focus:outline-none focus-visible:ring-2 focus-visible:ring-tiba-blue focus-visible:ring-offset-1";
 
@@ -327,92 +325,208 @@ const CallerStep = ({ draft, update, onNext }: StepProps & { onNext: () => void 
 
 // ---------------------------------------------------------------- 2. Service
 
-const useRemoteServices = () =>
-  useQuery({
-    queryKey: ["staff", "remote-services"],
-    queryFn: async () => {
-      const response = await api.get<{ data: RemoteService[] }>("/services", {
-        params: { ...buildFieldParams(svcCard), "filter[active]": "true", "filter[has_active_offering]": "true" }
-      });
-      return (response.data.data ?? []).filter((service) => (service.active ?? true) && service.remote_capable);
-    },
-    staleTime: 5 * 60_000
-  });
+const ServiceRow = ({ service, checked, onChoose, lead }: { service: FinderService; checked: boolean; onChoose: () => void; lead?: string }) => (
+  <ChoiceRow
+    name="service"
+    checked={checked}
+    onChange={onChoose}
+    title={lead ? `${lead} ${service.name}` : service.name}
+    detail={
+      <>
+        {service.specialty}. From {money(service.fromPriceCents, service.currency)}
+        {service.description && <span className="mt-0.5 hidden truncate text-slate-500 sm:block">{service.description}</span>}
+      </>
+    }
+  />
+);
 
 const ServiceStep = ({ draft, update, onBack, onNext }: StepProps & { onBack: () => void; onNext: () => void }) => {
-  const services = useRemoteServices();
-  const [search, setSearch] = useState("");
-  const visible = useMemo(() => {
-    const needle = search.trim().toLowerCase();
-    const all = services.data ?? [];
-    return needle ? all.filter((service) => service.name.toLowerCase().includes(needle)) : all;
-  }, [services.data, search]);
+  const catalogue = useQuery({ queryKey: ["staff", "services"], queryFn: fetchStaffServices, staleTime: 5 * 60_000 });
+  const [view, setView] = useState<"suggestions" | "browse">("suggestions");
+  const [groupId, setGroupId] = useState<string | null>(null);
+  const [specialtyId, setSpecialtyId] = useState<string | null>(null);
 
-  const choose = (service: RemoteService) => {
+  const services = useMemo(() => catalogue.data?.services ?? [], [catalogue.data]);
+  const byId = useMemo(() => new Map(services.map((service) => [service.id, service])), [services]);
+  const general = catalogue.data?.generalServiceId ? byId.get(catalogue.data.generalServiceId) ?? null : null;
+  const said = draft.reason.trim();
+  const matches = useMemo(() => matchServices(said, services).filter((service) => service.id !== general?.id), [said, services, general]);
+  const popular = useMemo(
+    () => (catalogue.data?.popular ?? []).map((id) => byId.get(id)).filter((s): s is FinderService => Boolean(s) && s!.id !== general?.id),
+    [catalogue.data, byId, general]
+  );
+  const groups = useMemo(
+    () => (catalogue.data?.groups ?? []).filter((group) => services.some((service) => service.categoryId === group.id)),
+    [catalogue.data, services]
+  );
+  const openGroup = groups.find((group) => group.id === groupId) ?? groups[0] ?? null;
+  const browsing = services.filter(
+    (service) => service.categoryId === openGroup?.id && (!specialtyId || service.specialtyId === specialtyId)
+  );
+
+  const choose = (service: FinderService) => {
     if (draft.service?.id === service.id) return;
     // A different service means different clinics, prices and times.
     update({ service: { id: service.id, name: service.name }, facility: null, startAt: null, doctor: null, agreed: false });
   };
+  const row = (service: FinderService, lead?: string) => (
+    <ServiceRow key={service.id} service={service} checked={draft.service?.id === service.id} onChoose={() => choose(service)} lead={lead} />
+  );
+  const fallback = general && row(general, "Not sure?");
 
   return (
     <div className="space-y-5">
       <div className="space-y-2">
-        <Say>What would you like to see a doctor about?</Say>
-        <label className="relative block">
-          <span className="sr-only">Search services</span>
-          <Search aria-hidden="true" size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-          <input
-            type="search"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search, for example skin or child"
-            className="h-11 w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 text-sm text-slate-900 focus:border-tiba-blue focus:outline-none focus-visible:ring-2 focus-visible:ring-tiba-blue/40"
-          />
-        </label>
-        {services.isLoading ? (
-          <div className="space-y-2" aria-hidden="true">
-            {[0, 1, 2].map((row) => (
-              <Skeleton key={row} className="h-[52px] w-full rounded-xl" />
-            ))}
-          </div>
-        ) : services.isError ? (
-          <Notice tone="warn">
-            Could not load the services. {getApiError(services.error, "")}{" "}
-            <button type="button" className={`font-semibold underline ${focusRing}`} onClick={() => services.refetch()}>
-              Try again
-            </button>
-          </Notice>
-        ) : (services.data ?? []).length === 0 ? (
-          <Notice tone="info">No video consultation is open for booking. A service needs a clinic offering it online before it shows here.</Notice>
-        ) : visible.length === 0 ? (
-          <Notice tone="info">Nothing matches &ldquo;{search}&rdquo;. Try another word, or clear the search to see every service.</Notice>
-        ) : (
-          <div role="radiogroup" aria-label="Service" className="grid max-h-[360px] gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
-            {visible.map((service) => (
-              <ChoiceRow key={service.id} name="service" checked={draft.service?.id === service.id} onChange={() => choose(service)} title={service.name} />
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="space-y-2">
-        <Say>Is there anything the doctor should know before the call?</Say>
+        <Say>What is the problem? Tell me in your own words.</Say>
         <label className="block text-sm font-medium text-slate-700">
-          Reason or symptoms (optional)
+          In the caller&rsquo;s words (the doctor sees this)
           <textarea
             value={draft.reason}
             onChange={(event) => update({ reason: event.target.value.slice(0, 1000) })}
-            rows={3}
-            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-tiba-blue focus:outline-none focus-visible:ring-2 focus-visible:ring-tiba-blue/40"
+            rows={2}
+            placeholder="For example: my child is not eating well"
+            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus:border-tiba-blue focus:outline-none focus-visible:ring-2 focus-visible:ring-tiba-blue/40"
           />
         </label>
       </div>
+
+      {catalogue.isLoading ? (
+        <div className="space-y-2" aria-hidden="true">
+          {[0, 1, 2].map((key) => (
+            <Skeleton key={key} className="h-[60px] w-full rounded-xl" />
+          ))}
+        </div>
+      ) : catalogue.isError ? (
+        <Notice tone="warn">
+          Could not load the services.{" "}
+          <button type="button" className={`font-semibold underline ${focusRing}`} onClick={() => catalogue.refetch()}>
+            Try again
+          </button>
+        </Notice>
+      ) : services.length === 0 ? (
+        <Notice tone="stop">
+          No clinic offers a video consultation online yet, so nothing can be booked. A clinic needs to offer a service online in
+          Facilities first.
+        </Notice>
+      ) : (
+        <div className="space-y-3">
+          <div role="tablist" aria-label="How to find the service" className="flex rounded-2xl bg-slate-100 p-1">
+            {(
+              [
+                ["suggestions", said ? "Matches" : "Most booked"],
+                ["browse", "Browse by group"]
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={view === key}
+                onClick={() => setView(key)}
+                className={classNames(
+                  "min-h-[44px] flex-1 rounded-xl text-sm font-semibold",
+                  focusRing,
+                  view === key ? "bg-white text-tiba-blue shadow-sm ring-1 ring-tiba-blue/30" : "text-slate-700"
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {view === "suggestions" ? (
+            <div role="radiogroup" aria-label="Service" className="space-y-2">
+              {said ? (
+                matches.length > 0 ? (
+                  <>
+                    <p className="text-sm text-slate-600">Best matches for what they said:</p>
+                    {matches.map((service) => row(service))}
+                  </>
+                ) : (
+                  <Notice tone="info">
+                    Nothing matches &ldquo;{said}&rdquo;. Book a general doctor below: they assess and refer if needed. Or browse by group.
+                  </Notice>
+                )
+              ) : (
+                <>
+                  <p className="text-sm text-slate-600">Booked most often. Type what the caller says to see matches.</p>
+                  {popular.map((service) => row(service))}
+                </>
+              )}
+              {fallback && (
+                <div className="border-t border-slate-100 pt-2">
+                  {fallback}
+                  <p className="mt-1 pl-1 text-sm text-slate-600">A doctor assesses the problem and refers them if needed.</p>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="grid gap-2 sm:grid-cols-2">
+                {groups.map((group) => {
+                  const label = groupLabel(group.name);
+                  const active = openGroup?.id === group.id;
+                  return (
+                    <button
+                      key={group.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setGroupId(group.id);
+                        setSpecialtyId(null);
+                      }}
+                      className={classNames(
+                        "min-h-[56px] rounded-xl px-3 py-2 text-left ring-1",
+                        focusRing,
+                        active ? "bg-sky-50 ring-tiba-blue" : "bg-white ring-slate-200 hover:ring-slate-300"
+                      )}
+                    >
+                      <span className="block text-sm font-semibold text-slate-900">{label.label}</span>
+                      {label.hint && <span className="block text-sm text-slate-600">{label.hint}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+              {openGroup && openGroup.specialties.length > 1 && (
+                <div className="flex flex-wrap gap-2" aria-label="Specialty">
+                  {[{ id: null as string | null, name: "All" }, ...openGroup.specialties].map((specialty) => (
+                    <button
+                      key={specialty.id ?? "all"}
+                      type="button"
+                      aria-pressed={specialtyId === specialty.id}
+                      onClick={() => setSpecialtyId(specialty.id)}
+                      className={classNames(
+                        "min-h-[40px] rounded-full px-3 text-sm font-medium ring-1",
+                        focusRing,
+                        specialtyId === specialty.id ? "bg-tiba-blue text-white ring-tiba-blue" : "bg-white text-slate-800 ring-slate-200"
+                      )}
+                    >
+                      {specialty.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div role="radiogroup" aria-label="Service" className="max-h-[420px] space-y-2 overflow-y-auto pr-1">
+                {browsing.map((service) => row(service))}
+              </div>
+            </div>
+          )}
+
+          {(catalogue.data?.notOfferedCount ?? 0) > 0 && (
+            <p className="text-xs text-slate-500">
+              {catalogue.data!.notOfferedCount} more services in the catalogue have no clinic offering them online yet, so they are not
+              shown.
+            </p>
+          )}
+        </div>
+      )}
 
       <StepActions onBack={onBack}>
         <Button type="button" onClick={onNext} disabled={!draft.service} className="min-h-[44px]">
           Continue to time and doctor
         </Button>
       </StepActions>
+      {!draft.service && services.length > 0 && <p className="text-right text-sm text-slate-600">Choose a service to continue.</p>}
     </div>
   );
 };
