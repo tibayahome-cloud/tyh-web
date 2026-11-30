@@ -4,7 +4,7 @@ import { Navigate, useRoutes } from "react-router-dom";
 
 import { Loading } from "../../shared/components/Loading";
 import { AdminShell } from "./components/AdminShell";
-import { PlatformAdminGuard } from "./guards";
+import { PlatformAdminGuard, SuperAdminGuard } from "./guards";
 import { DocumentsIndexRedirect, DocumentsLayout } from "./pages/documents/DocumentsLayout";
 import { lazyWithRetry } from "../../shared/utils/lazyWithRetry";
 
@@ -44,6 +44,8 @@ const StrandedWalletsPage = lazyWithRetry(() => import("./pages/finance/Stranded
 const AdminAccountSettingsPage = lazyWithRetry(() => import("./pages/system/AdminAccountSettingsPage"));
 const SystemSettingsPage = lazyWithRetry(() => import("./pages/system/SystemSettingsPage"));
 const AdminSelfCareAlertsPage = lazyWithRetry(() => import("./pages/selfcare/AlertsPage"));
+const BookForCallerPage = lazyWithRetry(() => import("./pages/bookForCaller/BookForCallerPage"));
+const PhoneBookingPaymentPage = lazyWithRetry(() => import("./pages/bookForCaller/PhoneBookingPaymentPage"));
 
 const platformAdmin = (element: JSX.Element) => (
   <PlatformAdminGuard>{element}</PlatformAdminGuard>
@@ -76,6 +78,26 @@ const buildRoutes = (): RouteObject[] => [
           <Suspense fallback={<Loading fullHeight />}>
             <TelemedicineAssignmentQueuePage />
           </Suspense>
+        )
+      },
+      {
+        path: "book-for-caller",
+        element: (
+          <SuperAdminGuard>
+            <Suspense fallback={<Loading fullHeight />}>
+              <BookForCallerPage />
+            </Suspense>
+          </SuperAdminGuard>
+        )
+      },
+      {
+        path: "book-for-caller/:bookingId",
+        element: (
+          <SuperAdminGuard>
+            <Suspense fallback={<Loading fullHeight />}>
+              <PhoneBookingPaymentPage />
+            </Suspense>
+          </SuperAdminGuard>
         )
       },
       {
