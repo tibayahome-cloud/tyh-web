@@ -119,3 +119,60 @@ export const sendStaffPaymentPrompt = async (bookingId: string, phone: string): 
   const response = await api.post(`/telemedicine/staff/bookings/${bookingId}/payment`, { phone });
   return mapPayment(response.data?.data ?? {});
 };
+
+/** A video consultation staff can book: offered online by at least one clinic now. */
+export type FinderService = {
+  id: string;
+  name: string;
+  description: string;
+  tags: string[];
+  specialtyId: string;
+  specialty: string;
+  categoryId: string | null;
+  fromPriceCents: number;
+  currency: string;
+  bookedLately: number;
+};
+
+export type StaffServiceGroup = { id: string; name: string; description: string; specialties: { id: string; name: string }[] };
+
+export type StaffServices = {
+  groups: StaffServiceGroup[];
+  services: FinderService[];
+  popular: string[];
+  generalServiceId: string | null;
+  notOfferedCount: number;
+};
+
+/** What staff can book for a caller: groups, the services a clinic offers online now, quick picks and the fallback. */
+export const fetchStaffServices = async (): Promise<StaffServices> => {
+  const response = await api.get("/telemedicine/staff/services");
+  const data = (response.data?.data ?? {}) as Record<string, unknown>;
+  const rows = Array.isArray(data.services) ? (data.services as Record<string, unknown>[]) : [];
+  const groups = Array.isArray(data.categories) ? (data.categories as Record<string, unknown>[]) : [];
+  return {
+    groups: groups.map((group) => ({
+      id: String(group.id),
+      name: String(group.name ?? ""),
+      description: String(group.description ?? ""),
+      specialties: Array.isArray(group.specialties)
+        ? (group.specialties as Record<string, unknown>[]).map((s) => ({ id: String(s.id), name: String(s.name ?? "") }))
+        : []
+    })),
+    services: rows.map((row) => ({
+      id: String(row.id),
+      name: String(row.name ?? ""),
+      description: String(row.description ?? ""),
+      tags: Array.isArray(row.tags) ? row.tags.map(String) : [],
+      specialtyId: String(row.specialty_id ?? ""),
+      specialty: String(row.specialty ?? ""),
+      categoryId: typeof row.category_id === "string" ? row.category_id : null,
+      fromPriceCents: Number(row.from_price_cents ?? 0),
+      currency: String(row.currency ?? "KES"),
+      bookedLately: Number(row.booked_lately ?? 0)
+    })),
+    popular: Array.isArray(data.popular) ? data.popular.map(String) : [],
+    generalServiceId: typeof data.general_service_id === "string" ? data.general_service_id : null,
+    notOfferedCount: Number(data.not_offered_count ?? 0)
+  };
+};
