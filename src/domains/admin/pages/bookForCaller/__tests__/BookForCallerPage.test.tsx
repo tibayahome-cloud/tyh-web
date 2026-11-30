@@ -7,13 +7,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const lib = vi.hoisted(() => ({ findCaller: vi.fn(), fetchSlotDoctors: vi.fn(), createStaffBooking: vi.fn() }));
+const lib = vi.hoisted(() => ({ findCaller: vi.fn(), fetchSlotDoctors: vi.fn(), createStaffBooking: vi.fn(), fetchStaffServices: vi.fn() }));
 vi.mock("../../../../../shared/libs/staffBooking", () => lib);
-
-const services = vi.hoisted(() => ({ list: [] as unknown[] }));
-vi.mock("../../../../../shared/libs/api", () => ({
-  default: { get: vi.fn(async () => ({ data: { data: services.list } })) }
-}));
 
 const slotTime = "2026-12-02T07:00:00.000Z"; // 10:00 in Nairobi
 const tm = vi.hoisted(() => ({ facilities: [] as unknown[], slots: [] as unknown[] }));
@@ -23,6 +18,44 @@ vi.mock("../../../../../shared/hooks/useTelemedicine", () => ({
 }));
 
 import BookForCallerPage from "../BookForCallerPage";
+
+const svc = (id: string, name: string, specialty: string, categoryId: string, extra: Partial<Record<string, unknown>> = {}) => ({
+  id,
+  name,
+  description: `${name} by video.`,
+  tags: [],
+  specialtyId: `sp-${specialty}`,
+  specialty,
+  categoryId,
+  fromPriceCents: 150000,
+  currency: "KES",
+  bookedLately: 0,
+  ...extra
+});
+
+const catalogue = () => ({
+  groups: [
+    { id: "g-first", name: "FirstCare", description: "", specialties: [{ id: "sp-General Practitioners", name: "General Practitioners" }] },
+    {
+      id: "g-spec",
+      name: "SpecialistCare",
+      description: "",
+      specialties: [
+        { id: "sp-Paediatrics", name: "Paediatrics" },
+        { id: "sp-Dermatology", name: "Dermatology" }
+      ]
+    }
+  ],
+  services: [
+    svc("svc-1", "General consultation", "General Practitioners", "g-first"),
+    svc("svc-gp", "First Video Doctor Consultation", "General Practitioners", "g-first"),
+    svc("svc-child", "Child Growth and Development Review", "Paediatrics", "g-spec", { tags: ["nutrition", "growth"] }),
+    svc("svc-skin", "Skin Condition Consultation", "Dermatology", "g-spec")
+  ],
+  popular: ["svc-1", "svc-skin"],
+  generalServiceId: "svc-gp",
+  notOfferedCount: 12
+});
 
 const clinic = {
   id: "fac-1",
@@ -59,7 +92,7 @@ const fillCaller = async () => {
 const throughToAgreement = async () => {
   await fillCaller();
   next(/Continue to service/);
-  fireEvent.click(await screen.findByRole("radio", { name: "General consultation" }));
+  fireEvent.click(await screen.findByRole("radio", { name: /^General consultation/ }));
   next(/Continue to time and doctor/);
   fireEvent.click(await screen.findByRole("radio", { name: /^10:00/ }));
   await screen.findByRole("radio", { name: "Dr Achieng" });
@@ -71,7 +104,7 @@ beforeEach(() => {
   lib.findCaller.mockReset().mockResolvedValue({ phone: "+254712345678", patient: null, staffAccount: false });
   lib.fetchSlotDoctors.mockReset().mockResolvedValue([{ providerUserId: "doc-1", name: "Dr Achieng" }]);
   lib.createStaffBooking.mockReset();
-  services.list = [{ id: "svc-1", name: "General consultation", remote_capable: true, active: true }];
+  lib.fetchStaffServices.mockReset().mockResolvedValue(catalogue());
   tm.facilities = [clinic];
   tm.slots = [{ startAt: slotTime, endAt: "2026-12-02T07:30:00.000Z" }];
 });
@@ -135,7 +168,7 @@ describe("service, time and doctor", () => {
     renderPage();
     await fillCaller();
     next(/Continue to service/);
-    fireEvent.click(await screen.findByRole("radio", { name: "General consultation" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /^General consultation/ }));
     next(/Continue to time and doctor/);
 
     expect(screen.getByText(/The earliest we have is/)).toBeInTheDocument();
@@ -149,7 +182,7 @@ describe("service, time and doctor", () => {
     renderPage();
     await fillCaller();
     next(/Continue to service/);
-    fireEvent.click(await screen.findByRole("radio", { name: "General consultation" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /^General consultation/ }));
     next(/Continue to time and doctor/);
     fireEvent.click(screen.getByRole("radio", { name: /^10:00/ }));
 
@@ -161,11 +194,11 @@ describe("service, time and doctor", () => {
     renderPage();
     await fillCaller();
     next(/Continue to service/);
-    fireEvent.click(await screen.findByRole("radio", { name: "General consultation" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /^General consultation/ }));
     next(/Continue to time and doctor/);
 
     fireEvent.click(screen.getByRole("button", { name: "Choose another service" }));
-    expect(screen.getByText(/What would you like to see a doctor about\?/)).toBeInTheDocument();
+    expect(screen.getByText(/What is the problem\? Tell me in your own words/)).toBeInTheDocument();
   });
 });
 
@@ -239,5 +272,63 @@ describe("agree and book", () => {
 
     renderPage();
     expect(screen.getByLabelText("Booking so far")).toHaveTextContent("Wanjiru Kamau");
+  });
+});
+
+describe("finding the service", () => {
+  const toServices = async () => {
+    renderPage();
+    await fillCaller();
+    next(/Continue to service/);
+  };
+
+  it("shows the most booked before anything is typed, with the general doctor always there", async () => {
+    await toServices();
+
+    expect(await screen.findByText(/Booked most often/)).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /^General consultation/ })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /^Skin Condition Consultation/ })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /^Not sure\? First Video Doctor Consultation/ })).toBeInTheDocument();
+    expect(screen.getByText(/12 more services in the catalogue have no clinic offering them/)).toBeInTheDocument();
+  });
+
+  it("matches what the caller says, in their words, and keeps it as the note for the doctor", async () => {
+    await toServices();
+    await screen.findByText(/Booked most often/);
+    type(/In the caller.s words/, "my child is not eating");
+
+    const options = screen.getAllByRole("radio").map((radio) => radio.closest("label")?.textContent ?? "");
+    expect(options[0]).toMatch(/^Child Growth and Development Review/);
+    expect(screen.getByRole("radio", { name: /^Not sure\? First Video Doctor Consultation/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: /^Child Growth/ }));
+    expect(screen.getByLabelText("Booking so far")).toHaveTextContent("my child is not eating");
+  });
+
+  it("when nothing matches, says so and still offers the general doctor", async () => {
+    await toServices();
+    await screen.findByText(/Booked most often/);
+    type(/In the caller.s words/, "zzzz qqqq");
+
+    expect(screen.getByText(/Nothing matches/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: /^Not sure\? First Video Doctor Consultation/ }));
+    expect(screen.getByRole("button", { name: /Continue to time and doctor/ })).toBeEnabled();
+  });
+
+  it("browses by group in plain words, then by specialty", async () => {
+    await toServices();
+    await screen.findByText(/Booked most often/);
+    fireEvent.click(screen.getByRole("tab", { name: "Browse by group" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Specialists/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Dermatology" }));
+
+    expect(screen.getByRole("radio", { name: /^Skin Condition Consultation/ })).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: /^Child Growth/ })).not.toBeInTheDocument();
+  });
+
+  it("says plainly when no clinic offers anything online yet", async () => {
+    lib.fetchStaffServices.mockResolvedValue({ ...catalogue(), services: [], popular: [], generalServiceId: null });
+    await toServices();
+
+    expect(await screen.findByText(/No clinic offers a video consultation online yet/)).toBeInTheDocument();
   });
 });
