@@ -25,6 +25,8 @@ import { emptyDraft, loadDraft, money, saveBooked, saveDraft, type CallDraft } f
 import { groupLabel, matchServices } from "./serviceFinder";
 
 const DAYS_SHOWN = 14;
+// How far ahead staff can pick a date when a caller asks for one beyond the next two weeks.
+const LATEST_DATE_DAYS = 90;
 
 
 const focusRing = "focus:outline-none focus-visible:ring-2 focus-visible:ring-tiba-blue focus-visible:ring-offset-1";
@@ -588,7 +590,12 @@ const TimeStep = ({
   }, [sorted]);
 
   const timezone = draft.facility?.timezone ?? TELEMEDICINE_DEFAULT_TIMEZONE;
-  const days = useMemo(() => facilityLocalDateRange(facilityToday(timezone), DAYS_SHOWN), [timezone]);
+  const today = facilityToday(timezone);
+  const latestDate = useMemo(() => facilityLocalDateRange(today, LATEST_DATE_DAYS + 1).pop() ?? today, [today]);
+  // The two weeks shown start today, or on the date staff picked for a caller who wants a later day.
+  const [fromDate, setFromDate] = useState<string | null>(null);
+  const windowStart = fromDate && fromDate > today ? fromDate : today;
+  const days = useMemo(() => facilityLocalDateRange(windowStart, DAYS_SHOWN), [windowStart]);
   const slots = useAvailableSlots(draft.facility?.id ?? null, draft.facility?.facilityServiceId ?? null, days[0] ?? null, days[days.length - 1], {
     enabled: Boolean(draft.facility)
   });
@@ -686,7 +693,10 @@ const TimeStep = ({
               </button>
             </Notice>
           ) : !firstOpenDay ? (
-            <Notice tone="info">{draft.facility.name} has no open times in the next two weeks. Choose another clinic above.</Notice>
+            <Notice tone="info">
+              {draft.facility.name} has no open times {windowStart === today ? "in the next two weeks" : "in these two weeks"}. Pick
+              another date below, or another clinic above.
+            </Notice>
           ) : (
             <>
               <div role="tablist" aria-label="Day" className="flex gap-2 overflow-x-auto pb-1">
@@ -739,6 +749,37 @@ const TimeStep = ({
               </div>
             </>
           )}
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="block text-sm font-medium text-slate-700">
+              Another date
+              <input
+                type="date"
+                min={today}
+                max={latestDate}
+                value={fromDate ?? ""}
+                onChange={(event) => {
+                  const picked = event.target.value;
+                  if (!picked || picked < today || picked > latestDate) return;
+                  setFromDate(picked);
+                  setDay(picked);
+                  update({ startAt: null, doctor: null, agreed: false });
+                }}
+                className={`mt-1 block h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 ${focusRing}`}
+              />
+            </label>
+            {windowStart !== today && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFromDate(null);
+                  setDay(null);
+                }}
+                className={`min-h-[44px] text-sm font-semibold text-tiba-blue underline ${focusRing}`}
+              >
+                Back to the next two weeks
+              </button>
+            )}
+          </div>
         </div>
       )}
 

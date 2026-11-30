@@ -11,11 +11,13 @@ const lib = vi.hoisted(() => ({ findCaller: vi.fn(), fetchSlotDoctors: vi.fn(), 
 vi.mock("../../../../../shared/libs/staffBooking", () => lib);
 
 const slotTime = "2026-12-02T07:00:00.000Z"; // 10:00 in Nairobi
-const tm = vi.hoisted(() => ({ facilities: [] as unknown[], slots: [] as unknown[] }));
+const tm = vi.hoisted(() => ({ facilities: [] as unknown[], slots: [] as unknown[], slotStarts: [] as unknown[] }));
 const discover = vi.hoisted(() => vi.fn());
 vi.mock("../../../../../shared/libs/telemedicine", () => ({ discoverRemoteFacilities: discover }));
 vi.mock("../../../../../shared/hooks/useTelemedicine", () => ({
-  useAvailableSlots: () => ({ data: { slots: tm.slots, timezone: "Africa/Nairobi" }, isLoading: false, isError: false, refetch: vi.fn() })
+  useAvailableSlots: (_facility: unknown, _service: unknown, startDate: unknown) => (
+    tm.slotStarts.push(startDate), { data: { slots: tm.slots, timezone: "Africa/Nairobi" }, isLoading: false, isError: false, refetch: vi.fn() }
+  )
 }));
 
 import BookForCallerPage from "../BookForCallerPage";
@@ -222,6 +224,24 @@ describe("clinics", () => {
     expect(clinics[0].closest("label")).toHaveTextContent("Mwangaza Clinic");
     expect(clinics[1].closest("label")).toHaveTextContent("No open times in the next 7 days");
     expect(clinics[1]).toBeEnabled();
+  });
+});
+
+describe("dates", () => {
+  it("lets staff pick a later date, then shows the two weeks from that day, and come back", async () => {
+    renderPage();
+    await fillCaller();
+    next(/Continue to service/);
+    fireEvent.click(await screen.findByRole("radio", { name: /^General consultation/ }));
+    next(/Continue to time and doctor/);
+    await screen.findByText(/The earliest we have is/);
+
+    const later = new Date(Date.now() + 21 * 86_400_000).toISOString().slice(0, 10);
+    fireEvent.change(screen.getByLabelText("Another date"), { target: { value: later } });
+
+    await waitFor(() => expect(tm.slotStarts.at(-1)).toBe(later));
+    fireEvent.click(screen.getByRole("button", { name: "Back to the next two weeks" }));
+    await waitFor(() => expect(tm.slotStarts.at(-1)).not.toBe(later));
   });
 });
 
