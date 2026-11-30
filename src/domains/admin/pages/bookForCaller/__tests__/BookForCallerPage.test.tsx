@@ -228,20 +228,46 @@ describe("clinics", () => {
 });
 
 describe("dates", () => {
-  it("lets staff pick a later date, then shows the two weeks from that day, and come back", async () => {
+  const toTimes = async () => {
     renderPage();
     await fillCaller();
     next(/Continue to service/);
     fireEvent.click(await screen.findByRole("radio", { name: /^General consultation/ }));
     next(/Continue to time and doctor/);
     await screen.findByText(/The earliest we have is/);
+  };
+  const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Nairobi" }).format(new Date());
+  const plus = (days: number) => {
+    const [y, m, d] = today().split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+  };
 
-    const later = new Date(Date.now() + 21 * 86_400_000).toISOString().slice(0, 10);
-    fireEvent.change(screen.getByLabelText("Another date"), { target: { value: later } });
+  it("starts on today, one week at a time, so the open times request stays within its week", async () => {
+    await toTimes();
 
-    await waitFor(() => expect(tm.slotStarts.at(-1)).toBe(later));
-    fireEvent.click(screen.getByRole("button", { name: "Back to the next two weeks" }));
-    await waitFor(() => expect(tm.slotStarts.at(-1)).not.toBe(later));
+    expect(tm.slotStarts.at(-1)).toBe(today());
+    expect(screen.getAllByRole("tab")).toHaveLength(7);
+    const shown = (screen.getByLabelText("Date") as HTMLInputElement).value;
+    expect(shown >= today() && shown <= plus(6)).toBe(true);
+  });
+
+  it("moves a week at a time, and back", async () => {
+    await toTimes();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next week" }));
+    await waitFor(() => expect(tm.slotStarts.at(-1)).toBe(plus(7)));
+    fireEvent.click(screen.getByRole("button", { name: "Earlier" }));
+    await waitFor(() => expect(tm.slotStarts.at(-1)).toBe(today()));
+  });
+
+  it("jumps to a date the caller asks for, and refuses dates past 45 days", async () => {
+    await toTimes();
+
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: plus(21) } });
+    await waitFor(() => expect(tm.slotStarts.at(-1)).toBe(plus(21)));
+    expect(screen.getByLabelText("Date")).toHaveAttribute("max", plus(45));
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: plus(60) } });
+    expect(tm.slotStarts.at(-1)).toBe(plus(21));
   });
 });
 
