@@ -125,6 +125,7 @@ export const InboxPage = ({ role, basePath }: Props) => {
                 body: t.messages[0].body || "",
                 created_at: t.messages[0].createdAt || t.lastMessageAt || "",
                 sender_id: t.messages[0].senderUserId || "",
+                isMe: Boolean(user?.id) && t.messages[0].senderUserId === user?.id,
                 delivery_status: t.messages[0].deliveryStatus
               }
             : undefined,
