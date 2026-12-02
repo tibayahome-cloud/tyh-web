@@ -8,27 +8,27 @@ export const ADMIN_CANCELLATION_REASONS: CancellationReason[] = [
   {
     value: "client_request",
     label: "Client asked us to cancel",
-    description: "The client told an administrator they no longer need it."
+    description: "The client called or wrote to say they no longer need it."
   },
   {
     value: "provider_no_show",
-    label: "Provider no-show",
-    description: "Provider missed the appointment window."
+    label: "Provider did not show up",
+    description: "The provider missed the appointment."
   },
   {
     value: "safety_concern",
     label: "Safety concern",
-    description: "Ops flagged the booking due to safety or compliance issues."
+    description: "Something about the booking is unsafe or breaks our rules."
   },
   {
     value: "scheduling_conflict",
-    label: "Scheduling conflict",
-    description: "Logistics conflict prevented fulfillment."
+    label: "Time no longer works",
+    description: "The time clashes with something and cannot go ahead."
   },
   {
     value: "other",
-    label: "Other (internal note)",
-    description: "Use sparingly—add an internal note."
+    label: "Something else",
+    description: "Write what happened in the note."
   }
 ];
 
