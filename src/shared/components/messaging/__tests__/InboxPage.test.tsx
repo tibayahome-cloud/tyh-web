@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   threads: [] as unknown[],
   bookings: [] as unknown[],
   facility: [] as { id: string; name: string; role: "admin" }[],
+  messages: [] as unknown[],
   create: vi.fn(),
   markRead: vi.fn()
 }));
@@ -29,7 +30,7 @@ vi.mock("../../../hooks/useMessaging", () => ({
     hasNextPage: false,
     fetchNextPage: vi.fn()
   }),
-  useThreadMessages: () => ({ data: { pages: [{ data: [] }] }, isLoading: false, hasNextPage: false, fetchNextPage: vi.fn() }),
+  useThreadMessages: () => ({ data: { pages: [{ data: state.messages }] }, isLoading: false, hasNextPage: false, fetchNextPage: vi.fn() }),
   useSendMessage: () => ({ mutate: vi.fn() }),
   useCreateThread: () => ({ mutateAsync: state.create, isPending: false }),
   useFacilityContacts: (enabled: boolean) => ({ data: enabled ? state.facility : undefined }),
@@ -66,6 +67,7 @@ beforeEach(() => {
   state.threads = [];
   state.bookings = [];
   state.facility = [];
+  state.messages = [];
   state.create.mockReset();
   state.markRead.mockReset();
 });
@@ -347,5 +349,29 @@ describe("New message to my facility", () => {
     renderInbox("/pro/inbox", "client");
     openNewMessage();
     expect(screen.queryByRole("radio", { name: "My facility" })).not.toBeInTheDocument();
+  });
+});
+
+describe("like any chat app", () => {
+  it("puts my messages on the right in colour and the other person's on the left", () => {
+    state.threads = [thread("t1", "Linds Owens", "hello")];
+    state.messages = [
+      { id: "a", body: "Mine", createdAt: "2026-12-02T09:00:00Z", senderUserId: "me", deliveryStatus: "delivered" },
+      { id: "b", body: "Theirs", createdAt: "2026-12-02T09:01:00Z", senderUserId: "u-t1", deliveryStatus: "delivered" }
+    ];
+    renderInbox("/pro/inbox/t1");
+    const bubble = (text: string) => screen.getByText(text).closest("div[class*='max-w']") as HTMLElement;
+    expect(bubble("Mine").className).toContain("self-end");
+    expect(screen.getByText("Mine").className).toContain("bg-tiba-blue");
+    expect(bubble("Theirs").className).toContain("self-start");
+  });
+
+  it("shows delivery ticks in the list only on a last message I sent", () => {
+    const mine = { ...thread("t1", "Linds Owens", "I sent this"), messages: [{ body: "I sent this", createdAt: new Date().toISOString(), senderUserId: "me", deliveryStatus: "delivered" }] };
+    state.threads = [mine, thread("t2", "Kevin Mwangi", "They sent this")];
+    renderInbox();
+    const row = (name: string) => screen.getByText(name).closest("button, a, li") as HTMLElement;
+    expect(row("Linds Owens").querySelector("svg.lucide")).not.toBeNull();
+    expect(row("Kevin Mwangi").querySelector("svg.lucide")).toBeNull();
   });
 });
