@@ -2,6 +2,7 @@ import { useMutation, useQuery, useInfiniteQuery, useQueryClient } from "@tansta
 
 import {
   fetchThreads,
+  fetchThreadWithPerson,
   fetchThreadMessages,
   postThreadMessage,
   createThread,
@@ -27,6 +28,17 @@ export const useThreads = () => {
     queryFn: ({ pageParam }) => fetchThreads(pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.meta.next_cursor ?? undefined
+  });
+};
+
+// Whether there is already a conversation with this person. The key sits under threads(), so it
+// refreshes whenever the conversation list does.
+export const useThreadWithPerson = (personId: string, enabled: boolean) => {
+  return useQuery({
+    queryKey: [...messagingKeys.threads(), "with", personId] as const,
+    queryFn: () => fetchThreadWithPerson(personId),
+    enabled: enabled && Boolean(personId),
+    staleTime: 30_000
   });
 };
 
