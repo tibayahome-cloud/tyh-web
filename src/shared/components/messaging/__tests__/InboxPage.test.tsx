@@ -14,7 +14,10 @@ const state = vi.hoisted(() => ({
   facility: [] as { id: string; name: string; role: "admin" }[],
   messages: [] as unknown[],
   create: vi.fn(),
-  markRead: vi.fn()
+  markRead: vi.fn(),
+  /** What the server says about an existing conversation with a person (by person id). */
+  serverThreads: {} as Record<string, string>,
+  lookups: [] as string[]
 }));
 
 vi.mock("../../../hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "me" } }) }));
@@ -34,7 +37,11 @@ vi.mock("../../../hooks/useMessaging", () => ({
   useSendMessage: () => ({ mutate: vi.fn() }),
   useCreateThread: () => ({ mutateAsync: state.create, isPending: false }),
   useFacilityContacts: (enabled: boolean) => ({ data: enabled ? state.facility : undefined }),
-  useMarkThreadRead: () => ({ mutate: state.markRead })
+  useMarkThreadRead: () => ({ mutate: state.markRead }),
+  useThreadWithPerson: (personId: string, enabled: boolean) => {
+    if (enabled && personId) state.lookups.push(personId);
+    return { data: enabled && personId ? state.serverThreads[personId] ?? null : undefined, isFetching: false };
+  }
 }));
 vi.mock("../../ToastProvider", () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock("../../AppLayout", () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
@@ -70,6 +77,8 @@ beforeEach(() => {
   state.messages = [];
   state.create.mockReset();
   state.markRead.mockReset();
+  state.serverThreads = {};
+  state.lookups = [];
 });
 
 describe("Inbox header", () => {
@@ -259,6 +268,50 @@ describe("New message", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open conversation" }));
 
     expect(state.create).not.toHaveBeenCalled();
+  });
+
+  it("finds an older conversation that is not on the loaded page and opens it instead of starting another", () => {
+    // The inbox loads the newest 20 conversations; this one with Amina is older than that.
+    state.serverThreads = { c1: "t-amina-old" };
+    state.bookings = [booking("b1", "c1", "Amina Client", "2026-10-17T08:00:00Z")];
+    renderInbox();
+    fireEvent.click(screen.getAllByRole("button", { name: "New message" })[0]);
+
+    fireEvent.click(screen.getByRole("radio", { name: /Amina Client/ }));
+
+    expect(state.lookups).toContain("c1");
+    fireEvent.click(screen.getByRole("button", { name: "Open conversation" }));
+    expect(state.create).not.toHaveBeenCalled();
+  });
+
+  it("starts a new conversation when the server has none with that person", () => {
+    state.bookings = [booking("b1", "c1", "Amina Client", "2026-10-17T08:00:00Z")];
+    state.create.mockResolvedValue({ id: "new-thread" });
+    renderInbox();
+    fireEvent.click(screen.getAllByRole("button", { name: "New message" })[0]);
+
+    fireEvent.click(screen.getByRole("radio", { name: /Amina Client/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Start conversation" }));
+
+    expect(state.create).toHaveBeenCalledWith(expect.objectContaining({ scope: "booking", bookingId: "b1" }));
+  });
+
+  it("does not ask the server about someone already on the loaded page", () => {
+    state.threads = [
+      {
+        id: "t-john",
+        title: null,
+        participants: [{ userId: "me" }, { userId: "c2", user: { fullName: "John Doe" } }],
+        messages: [{ body: "Hi", createdAt: new Date().toISOString(), senderUserId: "c2", deliveryStatus: "delivered" }],
+        unreadCount: 0
+      }
+    ];
+    state.bookings = [booking("b2", "c2", "John Doe", "2026-10-01T08:00:00Z")];
+    renderInbox();
+    fireEvent.click(screen.getAllByRole("button", { name: "New message" })[0]);
+    fireEvent.click(screen.getByRole("radio", { name: /John Doe/ }));
+
+    expect(state.lookups).not.toContain("c2");
   });
 
   it("shows each person's initials, and says who is listed in one line", () => {

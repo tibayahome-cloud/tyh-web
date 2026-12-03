@@ -33,6 +33,16 @@ export const fetchThreads = async (cursor?: string): Promise<PaginatedResponse<T
   };
 };
 
+// The newest conversation the signed-in person already has with someone, or null. Asks the server,
+// so a conversation from months ago is found even when it is not on the loaded page of the inbox.
+export const fetchThreadWithPerson = async (personId: string): Promise<string | null> => {
+  const response = await api.get("/messaging/threads", {
+    params: { participant: personId, "page[size]": 1, fields: "id" }
+  });
+  const first = response.data?.data?.[0];
+  return first?.id ? String(first.id) : null;
+};
+
 export const fetchThreadMessages = async (threadId: string, cursor?: string): Promise<PaginatedResponse<Message>> => {
   const response = await api.get(`/messaging/threads/${threadId}/messages`, {
     params: {

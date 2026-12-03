@@ -13,7 +13,16 @@ import { useToast } from "../ToastProvider";
 import { useAuth } from "../../hooks/useAuth";
 import { useBookingList } from "../../hooks/useBookings";
 import { useSocket } from "../../hooks/useSocket";
-import { messagingKeys, useCreateThread, useFacilityContacts, useMarkThreadRead, useSendMessage, useThreadMessages, useThreads } from "../../hooks/useMessaging";
+import {
+  messagingKeys,
+  useCreateThread,
+  useFacilityContacts,
+  useMarkThreadRead,
+  useSendMessage,
+  useThreadMessages,
+  useThreads,
+  useThreadWithPerson
+} from "../../hooks/useMessaging";
 import { conversationOptions } from "../../utils/inboxOptions";
 import { ConversationList, type Conversation } from "./ConversationList";
 import { MessageThread, type Message } from "./MessageThread";
@@ -169,7 +178,11 @@ export const InboxPage = ({ role, basePath }: Props) => {
     [facilityAdmins, threadByPerson]
   );
   const choosingSomeone = target === "person" || target === "facility";
-  const continuing = choosingSomeone && threadByPerson.has(selectedPersonId);
+  // The loaded page holds only the newest conversations, so for anyone not on it ask the server.
+  const knownThreadId = choosingSomeone ? threadByPerson.get(selectedPersonId) : undefined;
+  const threadLookup = useThreadWithPerson(selectedPersonId, choosingSomeone && !knownThreadId);
+  const existingThreadId = knownThreadId ?? (choosingSomeone ? threadLookup.data ?? undefined : undefined);
+  const continuing = Boolean(existingThreadId);
 
   const chooseTarget = (value: Target) => {
     setTarget(value);
@@ -209,7 +222,7 @@ export const InboxPage = ({ role, basePath }: Props) => {
   };
 
   const startConversation = () => {
-    const existing = choosingSomeone ? threadByPerson.get(selectedPersonId) : undefined;
+    const existing = existingThreadId;
     if (existing) {
       // Already talking: carry on in that conversation instead of starting another.
       setComposerOpen(false);
@@ -392,7 +405,7 @@ export const InboxPage = ({ role, basePath }: Props) => {
               type="button"
               className="min-h-[44px] flex-1 disabled:bg-slate-200 disabled:text-slate-600"
               loading={createThreadMutation.isPending}
-              disabled={choosingSomeone && !selectedPersonId}
+              disabled={(choosingSomeone && !selectedPersonId) || (choosingSomeone && !knownThreadId && threadLookup.isFetching)}
               onClick={startConversation}
             >
               {continuing ? "Open conversation" : "Start conversation"}
