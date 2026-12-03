@@ -10,7 +10,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const lib = vi.hoisted(() => ({ findCaller: vi.fn(), fetchSlotDoctors: vi.fn(), createStaffBooking: vi.fn(), fetchStaffServices: vi.fn() }));
 vi.mock("../../../../../shared/libs/staffBooking", () => lib);
 
-const slotTime = "2026-12-02T07:00:00.000Z"; // 10:00 in Nairobi
+// Tomorrow at 10:00 in Nairobi (07:00 UTC). A fixed date turns into the past and the page
+// rightly hides past times, which broke these tests on 2026-12-03.
+const slotDay = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+const slotTime = `${slotDay}T07:00:00.000Z`;
+const slotEnd = `${slotDay}T07:30:00.000Z`;
 const tm = vi.hoisted(() => ({ facilities: [] as unknown[], slots: [] as unknown[], slotStarts: [] as unknown[] }));
 const discover = vi.hoisted(() => vi.fn());
 vi.mock("../../../../../shared/libs/telemedicine", () => ({ discoverRemoteFacilities: discover }));
@@ -110,7 +114,7 @@ beforeEach(() => {
   lib.fetchStaffServices.mockReset().mockResolvedValue(catalogue());
   tm.facilities = [clinic];
   discover.mockReset().mockImplementation(async () => tm.facilities);
-  tm.slots = [{ startAt: slotTime, endAt: "2026-12-02T07:30:00.000Z" }];
+  tm.slots = [{ startAt: slotTime, endAt: slotEnd }];
 });
 
 describe("the caller", () => {
