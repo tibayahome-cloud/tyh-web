@@ -10,11 +10,14 @@
  */
 
 import { matchRoutes } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
 import { router } from "../routes";
 import { buildRoutes as clientRoutes } from "../../domains/client/routes";
 import { taskTiles } from "../../domains/website/components/TaskTiles";
+
+// Importing the app router starts it listening to the page's history; stop it when this file is done.
+afterAll(() => router.dispose());
 
 const resolve = (to: string) => {
   const url = new URL(to, "https://tibayahome.test");
