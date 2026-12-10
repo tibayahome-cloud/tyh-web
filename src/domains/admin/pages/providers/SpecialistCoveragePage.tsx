@@ -37,7 +37,7 @@ const updatedAt = (iso: string) =>
   }).format(new Date(iso));
 
 const LevelPill = ({ level }: { level: CoverageLevel }) => (
-  <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ${LEVEL[level].className}`}>
+  <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ${LEVEL[level].className}`}>
     {LEVEL[level].label}
   </span>
 );
@@ -241,7 +241,7 @@ const SpecialistCoveragePage = () => {
                   <tr>
                     <th scope="col" className={th}>Facility</th>
                     <th scope="col" className={th}>Service</th>
-                    <th scope="col" className={th}>Kind</th>
+                    <th scope="col" className={`${th} hidden sm:table-cell`}>Kind</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -258,9 +258,12 @@ const SpecialistCoveragePage = () => {
                       </th>
                       <td className={td}>
                         {gap.service_name}
-                        {gap.specialty_name && <span className="block text-xs text-slate-600">{gap.specialty_name}</span>}
+                        <span className="block text-xs text-slate-600">
+                          <span className="sm:hidden">{KIND_LABEL[gap.kind]}</span>
+                          {gap.specialty_name && <span className="hidden sm:inline">{gap.specialty_name}</span>}
+                        </span>
                       </td>
-                      <td className={td}>{KIND_LABEL[gap.kind]}</td>
+                      <td className={`${td} hidden sm:table-cell`}>{KIND_LABEL[gap.kind]}</td>
                     </tr>
                   ))}
                 </tbody>

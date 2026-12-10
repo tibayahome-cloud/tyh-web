@@ -105,8 +105,9 @@ describe("SpecialistCoveragePage", () => {
     expect(apiGet).toHaveBeenCalledTimes(1);
     expect(apiGet).toHaveBeenCalledWith("/admin/specialist-coverage");
     expect(within(gaps).getByRole("link", { name: "Kilimani Clinic" })).toHaveAttribute("href", "/admin/facilities/f-1");
-    expect(within(gaps).getByText("Home visit")).toBeInTheDocument();
-    expect(within(gaps).getByText("Video consultation")).toBeInTheDocument();
+    // Shown in its own column on wide screens and under the service on a phone.
+    expect(within(gaps).getAllByText("Home visit")).toHaveLength(2);
+    expect(within(gaps).getAllByText("Video consultation")).toHaveLength(2);
   });
 
   it("shows the server's totals with what each covers, and a way to the assignment queue when patients wait", async () => {
