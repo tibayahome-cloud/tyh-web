@@ -61,7 +61,8 @@ const CATEGORIES = [
 ];
 const SUBCATEGORIES = [
   { id: "sub-gp", categoryId: "cat-first", key: "general-practitioners", name: "General Practitioners", description: null, status: "active", displayOrder: 0 },
-  { id: "sub-cardio", categoryId: "cat-specialist", key: "cardiology", name: "Cardiology", description: null, status: "active", displayOrder: 0 }
+  { id: "sub-cardio", categoryId: "cat-specialist", key: "cardiology", name: "Cardiology", description: null, status: "active", displayOrder: 0 },
+  { id: "sub-derm", categoryId: "cat-specialist", key: "dermatology", name: "Dermatology", description: null, status: "active", displayOrder: 1 }
 ];
 const service = (id: string, subcategoryId: string, key: string, name: string) => ({
   id, subcategoryId, key, name, description: null, basePriceCents: 100000, currency: "KES", defaultEstimateMinutes: 30,
@@ -69,7 +70,8 @@ const service = (id: string, subcategoryId: string, key: string, name: string) =
 });
 const SERVICES = [
   service("svc-gp", "sub-gp", "first-medical-consultation", "First Video Doctor Consultation"),
-  service("svc-cardio", "sub-cardio", "cardio-review", "Cardiology Report Review")
+  service("svc-cardio", "sub-cardio", "cardio-review", "Cardiology Report Review"),
+  service("svc-derm", "sub-derm", "skin-review", "Skin Consultation")
 ];
 
 describe("TelemedicineRequestDialog with a choice made before it opened", () => {
@@ -86,7 +88,7 @@ describe("TelemedicineRequestDialog with a choice made before it opened", () => 
 
   afterEach(() => cleanup());
 
-  const renderDialog = (props: { categoryKey?: string | null; serviceKey?: string | null }) =>
+  const renderDialog = (props: { categoryKey?: string | null; serviceKey?: string | null; specialtyId?: string | null }) =>
     render(
       <QueryClientProvider client={client}>
         <TelemedicineRequestDialog open onClose={vi.fn()} {...props} />
@@ -123,5 +125,30 @@ describe("TelemedicineRequestDialog with a choice made before it opened", () => 
     await screen.findByRole("button", { name: "FirstCare" });
     expect(screen.getByRole("button", { name: "All services" })).toHaveAttribute("aria-pressed", "true");
     expect(facilities.serviceIds.every((id) => id === null)).toBe(true);
+  });
+
+  it("opens on one specialty from Find a specialist, and can go back to every specialty", async () => {
+    renderDialog({ specialtyId: "sub-derm" });
+
+    expect(await screen.findByText(/Showing/)).toHaveTextContent("Showing Dermatology only.");
+    expect(screen.getByText("Skin Consultation")).toBeInTheDocument();
+    expect(screen.queryByText("Cardiology Report Review")).not.toBeInTheDocument();
+    expect(screen.queryByText("First Video Doctor Consultation")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "SpecialistCare" })).toHaveAttribute("aria-pressed", "true");
+
+    screen.getByRole("button", { name: "Show all specialties" }).click();
+
+    await waitFor(() => expect(screen.getByText("Cardiology Report Review")).toBeInTheDocument());
+    expect(screen.getByText("First Video Doctor Consultation")).toBeInTheDocument();
+    expect(screen.queryByText(/Showing/)).not.toBeInTheDocument();
+  });
+
+  it("shows every specialty when the chosen one is not in the list (no one can be booked for it)", async () => {
+    renderDialog({ specialtyId: "sub-gone" });
+
+    await screen.findByRole("button", { name: "FirstCare" });
+    expect(screen.getByRole("button", { name: "All services" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Skin Consultation")).toBeInTheDocument();
+    expect(screen.queryByText(/Showing/)).not.toBeInTheDocument();
   });
 });
