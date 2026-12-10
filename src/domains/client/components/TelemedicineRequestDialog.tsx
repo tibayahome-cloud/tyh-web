@@ -64,6 +64,8 @@ type TelemedicineRequestDialogProps = {
   categoryKey?: string | null;
   /** Open straight at choosing a clinic for this service (a catalogue service key). Ignored if the key is unknown. */
   serviceKey?: string | null;
+  /** Open the list on this one specialty (a specialty id), with a way back to everything. Ignored if the id is unknown. */
+  specialtyId?: string | null;
   onCreated?: (bookingId: string) => void;
   /**
    * "dialog" (the default) shows the booking in a popup over the screen it was opened from, which suits a client who is
@@ -215,6 +217,7 @@ export const TelemedicineRequestDialog = ({
   serviceId,
   categoryKey,
   serviceKey,
+  specialtyId,
   onCreated,
   layout = "dialog"
 }: TelemedicineRequestDialogProps) => {
@@ -263,6 +266,8 @@ export const TelemedicineRequestDialog = ({
   const [remainingHoldSeconds, setRemainingHoldSeconds] = useState(0);
   const [catalogSearch, setCatalogSearch] = useState("");
   const [catalogCategoryFilter, setCatalogCategoryFilter] = useState("all");
+  // One specialty chosen before the booking opened ("Find a specialist"). Cleared by "Show all specialties" or another care area.
+  const [catalogSpecialtyFilter, setCatalogSpecialtyFilter] = useState<string | null>(null);
 
   const [choiceApplied, setChoiceApplied] = useState(false);
 
@@ -294,7 +299,17 @@ export const TelemedicineRequestDialog = ({
   // A choice made before the booking opened (a tile or card on the site): apply it once the catalogue has loaded. A service
   // goes straight to choosing a clinic; a care area filters the list. A key that is not in the catalogue changes nothing.
   useEffect(() => {
-    if (choiceApplied || serviceId || (!categoryKey && !serviceKey)) return;
+    if (choiceApplied || serviceId || (!categoryKey && !serviceKey && !specialtyId)) return;
+    if (specialtyId && !serviceKey) {
+      if (!subcategoriesQuery.isSuccess) return;
+      const match = subcategoriesQuery.data?.find((subcategory) => subcategory.id === specialtyId);
+      if (match) {
+        setCatalogCategoryFilter(match.categoryId);
+        setCatalogSpecialtyFilter(match.id);
+      }
+      setChoiceApplied(true);
+      return;
+    }
     if (serviceKey) {
       if (!catalogServicesQuery.isSuccess) return;
       const match = catalogServicesQuery.data?.find((service) => service.key === serviceKey);
@@ -309,7 +324,19 @@ export const TelemedicineRequestDialog = ({
     const match = categoriesQuery.data?.find((category) => category.key === categoryKey);
     if (match) setCatalogCategoryFilter(match.id);
     setChoiceApplied(true);
-  }, [choiceApplied, serviceId, categoryKey, serviceKey, catalogServicesQuery.isSuccess, catalogServicesQuery.data, categoriesQuery.isSuccess, categoriesQuery.data]);
+  }, [
+    choiceApplied,
+    serviceId,
+    categoryKey,
+    serviceKey,
+    specialtyId,
+    catalogServicesQuery.isSuccess,
+    catalogServicesQuery.data,
+    categoriesQuery.isSuccess,
+    categoriesQuery.data,
+    subcategoriesQuery.isSuccess,
+    subcategoriesQuery.data
+  ]);
   const facilitiesQuery = useRemoteFacilities(selectedServiceId, user?.countryCode ?? undefined, {
     enabled: open && step === TM_STEP_INDEX.facility && Boolean(selectedServiceId)
   });
@@ -463,6 +490,7 @@ export const TelemedicineRequestDialog = ({
         const categoryText = `${category.name} ${category.key} ${category.description ?? ""}`.toLowerCase();
         const categoryMatches = !query || categoryText.includes(query);
         const visibleSpecialties = specialties
+          .filter(({ subcategory }) => !catalogSpecialtyFilter || subcategory.id === catalogSpecialtyFilter)
           .map(({ subcategory, services }) => {
             const subcategoryText = `${subcategory.name} ${subcategory.key} ${subcategory.description ?? ""}`.toLowerCase();
             const subcategoryMatches = categoryMatches || subcategoryText.includes(query);
@@ -479,7 +507,10 @@ export const TelemedicineRequestDialog = ({
         return { category, specialties: visibleSpecialties };
       })
       .filter(({ specialties }) => specialties.length > 0);
-  }, [catalogCategoryFilter, catalogSearch, categoryCards]);
+  }, [catalogCategoryFilter, catalogSpecialtyFilter, catalogSearch, categoryCards]);
+  const chosenSpecialty = catalogSpecialtyFilter
+    ? (subcategoriesQuery.data ?? []).find((subcategory) => subcategory.id === catalogSpecialtyFilter) ?? null
+    : null;
 
   const catalogLoading = categoriesQuery.isLoading || subcategoriesQuery.isLoading || catalogServicesQuery.isLoading;
   const catalogFailed =
@@ -554,6 +585,7 @@ export const TelemedicineRequestDialog = ({
     setSubmitError(null);
     setCatalogSearch("");
     setCatalogCategoryFilter("all");
+    setCatalogSpecialtyFilter(null);
     onClose();
   };
 
@@ -763,7 +795,11 @@ export const TelemedicineRequestDialog = ({
                 >
                   {[
                     { id: "all", name: TELEMEDICINE_ALL_SERVICES_ASSET.label, asset: TELEMEDICINE_ALL_SERVICES_ASSET },
-                    ...categoryCards.map(({ category }) => ({
+                    // Only care areas with something to book: the specialty list leaves out specialties nobody can be booked for,
+                    // so an area can be left with none, and its button would lead to an empty list.
+                    ...categoryCards
+                      .filter(({ specialties }) => specialties.some(({ services }) => services.length > 0))
+                      .map(({ category }) => ({
                       id: category.id,
                       name: category.name,
                       asset: getTelemedicineCategoryAsset(category.key)
@@ -776,7 +812,10 @@ export const TelemedicineRequestDialog = ({
                         key={id}
                         type="button"
                         aria-pressed={isActive}
-                        onClick={() => setCatalogCategoryFilter(id)}
+                        onClick={() => {
+                          setCatalogCategoryFilter(id);
+                          setCatalogSpecialtyFilter(null);
+                        }}
                         className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border py-1.5 pl-2 pr-4 text-sm font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tiba-blue ${
                           isActive
                             ? "border-tiba-blue bg-tiba-blue/5 text-tiba-blue"
@@ -791,6 +830,23 @@ export const TelemedicineRequestDialog = ({
                     );
                   })}
                 </div>
+                {chosenSpecialty && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-tiba-blue/5 px-4 py-2 text-sm text-slate-800">
+                    <span>
+                      Showing <span className="font-semibold">{chosenSpecialty.name}</span> only.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCatalogSpecialtyFilter(null);
+                        setCatalogCategoryFilter("all");
+                      }}
+                      className="inline-flex min-h-11 items-center font-semibold text-tiba-blue underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tiba-blue"
+                    >
+                      Show all specialties
+                    </button>
+                  </div>
+                )}
                 {visibleCategoryCards.length === 0 ? (
                   <div className="rounded-2xl border border-dashed border-slate-300 px-4 py-8 text-center">
                     <p className="text-sm text-slate-600">No consultations match your search or filter.</p>
@@ -801,6 +857,7 @@ export const TelemedicineRequestDialog = ({
                       onClick={() => {
                         setCatalogSearch("");
                         setCatalogCategoryFilter("all");
+                        setCatalogSpecialtyFilter(null);
                       }}
                     >
                       Show all consultations

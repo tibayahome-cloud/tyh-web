@@ -8,6 +8,7 @@ import { lazyWithRetry } from "../../shared/utils/lazyWithRetry";
 
 const ClientHome = lazyWithRetry(() => import("./pages/Home"));
 const ClientTelemedicine = lazyWithRetry(() => import("./pages/Telemedicine"));
+const FindSpecialist = lazyWithRetry(() => import("../website/pages/FindSpecialist"));
 const ClientServices = lazyWithRetry(() => import("./pages/Services"));
 const ClientServiceDetail = lazyWithRetry(() => import("./pages/ServiceDetail"));
 const NotificationsPage = lazyWithRetry(() => import("../../shared/pages/Notifications/NotificationsPage"));
@@ -44,6 +45,14 @@ const buildRoutes = (): RouteObject[] => [
         element: (
           <Suspense fallback={<Loading fullHeight />}>
             <ClientTelemedicine />
+          </Suspense>
+        )
+      },
+      {
+        path: "find-a-specialist",
+        element: (
+          <Suspense fallback={<Loading fullHeight />}>
+            <FindSpecialist inApp />
           </Suspense>
         )
       },
