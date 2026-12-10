@@ -45,6 +45,7 @@ const AdminAccountSettingsPage = lazyWithRetry(() => import("./pages/system/Admi
 const SystemSettingsPage = lazyWithRetry(() => import("./pages/system/SystemSettingsPage"));
 const AdminSelfCareAlertsPage = lazyWithRetry(() => import("./pages/selfcare/AlertsPage"));
 const BookForCallerPage = lazyWithRetry(() => import("./pages/bookForCaller/BookForCallerPage"));
+const SpecialistCoveragePage = lazyWithRetry(() => import("./pages/providers/SpecialistCoveragePage"));
 const PhoneBookingPaymentPage = lazyWithRetry(() => import("./pages/bookForCaller/PhoneBookingPaymentPage"));
 
 const platformAdmin = (element: JSX.Element) => (
@@ -96,6 +97,16 @@ const buildRoutes = (): RouteObject[] => [
           <SuperAdminGuard>
             <Suspense fallback={<Loading fullHeight />}>
               <PhoneBookingPaymentPage />
+            </Suspense>
+          </SuperAdminGuard>
+        )
+      },
+      {
+        path: "specialist-coverage",
+        element: (
+          <SuperAdminGuard>
+            <Suspense fallback={<Loading fullHeight />}>
+              <SpecialistCoveragePage />
             </Suspense>
           </SuperAdminGuard>
         )
