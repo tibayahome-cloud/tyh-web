@@ -26,6 +26,8 @@ const kindLabel = (kind: string) => KIND_LABEL[kind as CoverageKind] ?? "Other";
 
 const LEVEL: Record<CoverageLevel, { label: string; className: string }> = {
   none: { label: "No provider", className: "bg-red-50 text-red-800 ring-red-200" },
+  // Someone holds the specialty, but no facility of theirs offers it: patients cannot book anyone.
+  not_bookable: { label: "Can't be booked", className: "bg-red-50 text-red-800 ring-red-200" },
   thin: { label: "One provider", className: "bg-amber-50 text-amber-900 ring-amber-200" },
   ok: { label: "Covered", className: "bg-emerald-50 text-emerald-800 ring-emerald-200" }
 };
@@ -235,7 +237,11 @@ const SpecialistCoveragePage = () => {
             <KpiCard
               label="Specialties with no provider"
               value={data.totals.specialisations_without_provider}
-              caption={`Of ${data.totals.specialisations} active specialties`}
+              caption={
+                data.totals.specialisations_not_bookable
+                  ? `Of ${data.totals.specialisations} active specialties; ${data.totals.specialisations_not_bookable} more can't be booked`
+                  : `Of ${data.totals.specialisations} active specialties`
+              }
             />
             <KpiCard
               label="Specialties with one provider"
