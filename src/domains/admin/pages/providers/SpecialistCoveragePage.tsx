@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
+import { ChevronRight } from "lucide-react";
 
 import { Button } from "../../../../shared/components/Button";
 import { KpiCard } from "../../../../shared/components/KpiCard";
@@ -20,6 +21,8 @@ import {
 // 3. Where does demand outrun the people we have? -> recruit there first.
 
 const KIND_LABEL: Record<CoverageKind, string> = { video: "Video consultation", home: "Home visit" };
+// A value the page does not know yet (the server may add one) gets a plain label rather than breaking the page.
+const kindLabel = (kind: string) => KIND_LABEL[kind as CoverageKind] ?? "Other";
 
 const LEVEL: Record<CoverageLevel, { label: string; className: string }> = {
   none: { label: "No provider", className: "bg-red-50 text-red-800 ring-red-200" },
@@ -27,23 +30,38 @@ const LEVEL: Record<CoverageLevel, { label: string; className: string }> = {
   ok: { label: "Covered", className: "bg-emerald-50 text-emerald-800 ring-emerald-200" }
 };
 
-const updatedAt = (iso: string) =>
-  new Intl.DateTimeFormat("en-KE", {
+const UNKNOWN_LEVEL = { label: "Unknown", className: "bg-slate-50 text-slate-800 ring-slate-200" };
+
+// Null when the server's time is missing or unreadable: the "Updated" line is then left out instead of breaking the page.
+const updatedAt = (iso: string | null | undefined) => {
+  const when = iso ? new Date(iso) : null;
+  if (!when || Number.isNaN(when.getTime())) return null;
+  return new Intl.DateTimeFormat("en-KE", {
     day: "numeric",
     month: "short",
     hour: "2-digit",
     minute: "2-digit",
     timeZone: "Africa/Nairobi"
-  }).format(new Date(iso));
+  }).format(when);
+};
 
-const LevelPill = ({ level }: { level: CoverageLevel }) => (
-  <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ${LEVEL[level].className}`}>
-    {LEVEL[level].label}
-  </span>
-);
+const LevelPill = ({ level }: { level: CoverageLevel }) => {
+  const shown = LEVEL[level] ?? UNKNOWN_LEVEL;
+  return (
+    <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ${shown.className}`}>
+      {shown.label}
+    </span>
+  );
+};
 
+// The wrapper scrolls sideways on a phone; it takes focus so the hidden columns can be reached with the keyboard too.
 const TableShell = ({ caption, children }: { caption: string; children: React.ReactNode }) => (
-  <div className="overflow-x-auto rounded-xl bg-white ring-1 ring-slate-200">
+  <div
+    role="region"
+    aria-label={caption}
+    tabIndex={0}
+    className="overflow-x-auto rounded-xl bg-white ring-1 ring-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-tiba-blue/50"
+  >
     <table className="min-w-full text-left text-sm">
       <caption className="sr-only">{caption}</caption>
       {children}
@@ -131,9 +149,10 @@ const FacilityList = ({ facilities }: { facilities: CoverageFacility[] }) => {
     <ul className="space-y-2">
       {facilities.map((facility) => (
         <li key={facility.id} className="rounded-xl bg-white ring-1 ring-slate-200">
-          <details>
-            <summary className="flex min-h-[44px] cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-tiba-blue/50">
-              <span className="font-medium text-slate-900">
+          <details className="group">
+            <summary className="flex min-h-[44px] cursor-pointer list-none flex-wrap items-center justify-between gap-2 px-4 py-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-tiba-blue/50 [&::-webkit-details-marker]:hidden">
+              <span className="flex items-center gap-2 font-medium text-slate-900">
+                <ChevronRight className="h-4 w-4 shrink-0 text-slate-500 transition-transform group-open:rotate-90" aria-hidden="true" />
                 {facility.name}
                 {facility.county && <span className="ml-2 text-sm font-normal text-slate-600">{facility.county}</span>}
               </span>
@@ -153,7 +172,7 @@ const FacilityList = ({ facilities }: { facilities: CoverageFacility[] }) => {
                     <span className="min-w-0">
                       {service.name}
                       <span className="block text-xs text-slate-600">
-                        {KIND_LABEL[service.kind]}
+                        {kindLabel(service.kind)}
                         {service.specialty_name ? `, ${service.specialty_name}` : ""}
                       </span>
                     </span>
@@ -191,7 +210,7 @@ const SpecialistCoveragePage = () => {
           </p>
         </div>
         <div className="flex items-center gap-3">
-          {data && (
+          {data && updatedAt(data.generated_at) && (
             <p className="text-sm text-slate-600">
               Updated {updatedAt(data.generated_at)}, Nairobi time
             </p>
@@ -259,11 +278,11 @@ const SpecialistCoveragePage = () => {
                       <td className={td}>
                         {gap.service_name}
                         <span className="block text-xs text-slate-600">
-                          <span className="sm:hidden">{KIND_LABEL[gap.kind]}</span>
+                          <span className="sm:hidden">{kindLabel(gap.kind)}</span>
                           {gap.specialty_name && <span className="hidden sm:inline">{gap.specialty_name}</span>}
                         </span>
                       </td>
-                      <td className={`${td} hidden sm:table-cell`}>{KIND_LABEL[gap.kind]}</td>
+                      <td className={`${td} hidden sm:table-cell`}>{kindLabel(gap.kind)}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -23,7 +23,7 @@ const coverage = (overrides: Partial<SpecialistCoverage> = {}): SpecialistCovera
   offered_without_provider: [
     {
       facility_id: "f-1",
-      facility_name: "Kilimani Clinic",
+      facility_name: "Example Clinic A",
       county: "Nairobi",
       service_id: "s-1",
       service_name: "Video dermatology",
@@ -33,7 +33,7 @@ const coverage = (overrides: Partial<SpecialistCoverage> = {}): SpecialistCovera
     },
     {
       facility_id: "f-2",
-      facility_name: "Westlands Care",
+      facility_name: "Example Clinic B",
       county: "Nairobi",
       service_id: "s-2",
       service_name: "Wound care",
@@ -75,7 +75,7 @@ const coverage = (overrides: Partial<SpecialistCoverage> = {}): SpecialistCovera
   facilities: [
     {
       id: "f-2",
-      name: "Westlands Care",
+      name: "Example Clinic B",
       county: "Nairobi",
       services_offered: 2,
       services_without_provider: 1,
@@ -104,7 +104,7 @@ describe("SpecialistCoveragePage", () => {
     const gaps = await screen.findByRole("table", { name: /no provider there can deliver/i });
     expect(apiGet).toHaveBeenCalledTimes(1);
     expect(apiGet).toHaveBeenCalledWith("/admin/specialist-coverage");
-    expect(within(gaps).getByRole("link", { name: "Kilimani Clinic" })).toHaveAttribute("href", "/admin/facilities/f-1");
+    expect(within(gaps).getByRole("link", { name: "Example Clinic A" })).toHaveAttribute("href", "/admin/facilities/f-1");
     // Shown in its own column on wide screens and under the service on a phone.
     expect(within(gaps).getAllByText("Home visit")).toHaveLength(2);
     expect(within(gaps).getAllByText("Video consultation")).toHaveLength(2);
@@ -137,7 +137,7 @@ describe("SpecialistCoveragePage", () => {
     apiGet.mockResolvedValue({ data: { data: coverage() } });
     render(<SpecialistCoveragePage />, { wrapper });
 
-    fireEvent.click(await screen.findByText("Westlands Care", { selector: "summary span" }));
+    fireEvent.click(await screen.findByText("Example Clinic B", { selector: "summary span" }));
     expect(screen.getByText("Nobody")).toBeInTheDocument();
     expect(screen.getByText("2 providers")).toBeInTheDocument();
   });
@@ -160,5 +160,26 @@ describe("SpecialistCoveragePage", () => {
     expect(screen.queryByRole("group", { name: "Waiting for a clinician" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.getByRole("group", { name: "Waiting for a clinician" })).toBeInTheDocument());
+  });
+
+  it("does not break on a coverage level, kind or time it does not know", async () => {
+    const data = coverage({ generated_at: "not a date" });
+    data.specialisations[0] = { ...data.specialisations[0], level: "stretched" as never };
+    data.offered_without_provider[0] = { ...data.offered_without_provider[0], kind: "pharmacy" as never };
+    apiGet.mockResolvedValue({ data: { data } });
+    render(<SpecialistCoveragePage />, { wrapper });
+
+    const table = await screen.findByRole("table", { name: /each specialty/i });
+    expect(within(table).getByText("Unknown")).toBeInTheDocument();
+    expect(screen.getAllByText("Other").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Nairobi time/)).not.toBeInTheDocument();
+  });
+
+  it("lets a keyboard user reach the scrolling tables", async () => {
+    apiGet.mockResolvedValue({ data: { data: coverage() } });
+    render(<SpecialistCoveragePage />, { wrapper });
+
+    const region = await screen.findByRole("region", { name: /each specialty/i });
+    expect(region).toHaveAttribute("tabindex", "0");
   });
 });
