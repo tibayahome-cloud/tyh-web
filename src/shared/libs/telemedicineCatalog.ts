@@ -140,8 +140,10 @@ export const selectableTelemedicineSubcategories = (
     .map((subcategory) => ({ ...subcategory, category: activeCategories.get(subcategory.categoryId) ?? null }));
 };
 
+// For giving a provider a specialty, so it reads the signed-in lists: the public list leaves out specialties nobody can be
+// booked for yet, and a specialty's first provider has to be able to pick it.
 export const fetchSelectableTelemedicineSubcategories = async (): Promise<TelemedicineSubcategory[]> => {
-  const [categories, subcategories] = await Promise.all([fetchTelemedicineCategories(), fetchTelemedicineSubcategories()]);
+  const [categories, subcategories] = await Promise.all([fetchTelemedicineAdminCategories(), fetchTelemedicineAdminSubcategories()]);
   return selectableTelemedicineSubcategories(subcategories, categories);
 };
 
