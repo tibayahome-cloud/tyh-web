@@ -585,6 +585,7 @@ export const TelemedicineRequestDialog = ({
     setSubmitError(null);
     setCatalogSearch("");
     setCatalogCategoryFilter("all");
+    setCatalogSpecialtyFilter(null);
     onClose();
   };
 
@@ -794,7 +795,11 @@ export const TelemedicineRequestDialog = ({
                 >
                   {[
                     { id: "all", name: TELEMEDICINE_ALL_SERVICES_ASSET.label, asset: TELEMEDICINE_ALL_SERVICES_ASSET },
-                    ...categoryCards.map(({ category }) => ({
+                    // Only care areas with something to book: the specialty list leaves out specialties nobody can be booked for,
+                    // so an area can be left with none, and its button would lead to an empty list.
+                    ...categoryCards
+                      .filter(({ specialties }) => specialties.some(({ services }) => services.length > 0))
+                      .map(({ category }) => ({
                       id: category.id,
                       name: category.name,
                       asset: getTelemedicineCategoryAsset(category.key)
