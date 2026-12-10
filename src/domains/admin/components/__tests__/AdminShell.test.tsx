@@ -34,6 +34,7 @@ describe("AdminShell navigation", () => {
     expect(summary).toContainEqual({ label: "Telemedicine", to: "/admin/telemedicine", badge: undefined });
     expect(summary).toContainEqual({ label: "Reviews", to: "/admin/finance/reviews", badge: undefined });
     expect(summary).toContainEqual({ label: "Documents", to: "/admin/documents", badge: undefined });
+    expect(summary).toContainEqual({ label: "Specialist coverage", to: "/admin/specialist-coverage", badge: undefined });
     expect(summary).not.toContainEqual({ label: "Facility", to: "/admin/facility", badge: undefined });
   });
 });
