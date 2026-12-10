@@ -26,13 +26,14 @@ const clinicians = (count: number) => `${count} ${count === 1 ? "clinician" : "c
  */
 export const FindSpecialist = ({ inApp = false }: FindSpecialistProps) => {
   const [search, setSearch] = useState("");
+  // The same cache entries the booking uses, so the specialty chosen here is in the list the booking opens with.
   const categoriesQuery = useQuery({
-    queryKey: ["public", "telemedicine", "categories"],
+    queryKey: ["client", "telemedicine", "categories"],
     queryFn: fetchTelemedicineCategories,
     staleTime: 5 * 60_000
   });
   const specialtiesQuery = useQuery({
-    queryKey: ["public", "telemedicine", "subcategories"],
+    queryKey: ["client", "telemedicine", "subcategories"],
     queryFn: () => fetchTelemedicineSubcategories(),
     staleTime: 60_000
   });
@@ -50,7 +51,8 @@ export const FindSpecialist = ({ inApp = false }: FindSpecialistProps) => {
 
   const loading = categoriesQuery.isLoading || specialtiesQuery.isLoading;
   const failed = categoriesQuery.isError || specialtiesQuery.isError;
-  const nothingBookable = !loading && !failed && (specialtiesQuery.data ?? []).length === 0;
+  // Nothing to show without a search term means nothing can be booked (also when no listed specialty has an active area).
+  const nothingBookable = !loading && !failed && groups.length === 0 && !search.trim();
 
   return (
     <section className="container mx-auto max-w-4xl space-y-6 px-4 pb-16 pt-4 sm:pt-8 md:px-6">

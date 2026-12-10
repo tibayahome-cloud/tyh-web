@@ -3,7 +3,7 @@
  * service (the booking opens at choosing a clinic). A key that is not in the catalogue changes nothing.
  */
 
-import { render, screen, waitFor, cleanup } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, cleanup } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
@@ -136,7 +136,7 @@ describe("TelemedicineRequestDialog with a choice made before it opened", () => 
     expect(screen.queryByText("First Video Doctor Consultation")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "SpecialistCare" })).toHaveAttribute("aria-pressed", "true");
 
-    screen.getByRole("button", { name: "Show all specialties" }).click();
+    fireEvent.click(screen.getByRole("button", { name: "Show all specialties" }));
 
     await waitFor(() => expect(screen.getByText("Cardiology Report Review")).toBeInTheDocument());
     expect(screen.getByText("First Video Doctor Consultation")).toBeInTheDocument();
@@ -150,5 +150,42 @@ describe("TelemedicineRequestDialog with a choice made before it opened", () => 
     expect(screen.getByRole("button", { name: "All services" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText("Skin Consultation")).toBeInTheDocument();
     expect(screen.queryByText(/Showing/)).not.toBeInTheDocument();
+  });
+
+  it("forgets the chosen specialty when the booking is closed, so it reopens on every specialty", async () => {
+    const onClose = vi.fn();
+    const { rerender } = render(
+      <QueryClientProvider client={client}>
+        <TelemedicineRequestDialog open onClose={onClose} specialtyId="sub-derm" />
+      </QueryClientProvider>
+    );
+    await screen.findByText(/Showing/);
+
+    fireEvent.click(screen.getAllByRole("button", { name: /close/i })[0]);
+    expect(onClose).toHaveBeenCalled();
+    rerender(
+      <QueryClientProvider client={client}>
+        <TelemedicineRequestDialog open={false} onClose={onClose} specialtyId="sub-derm" />
+      </QueryClientProvider>
+    );
+    rerender(
+      <QueryClientProvider client={client}>
+        <TelemedicineRequestDialog open onClose={onClose} specialtyId="sub-derm" />
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByText("Cardiology Report Review")).toBeInTheDocument();
+    expect(screen.queryByText(/Showing/)).not.toBeInTheDocument();
+  });
+
+  it("offers no care area whose specialties nobody can be booked for", async () => {
+    fetchCategoriesMock.mockResolvedValue([
+      ...CATEGORIES,
+      { id: "cat-empty", key: "mental-health", name: "Mental health", description: null, status: "active", displayOrder: 2 }
+    ]);
+    renderDialog({});
+
+    await screen.findByRole("button", { name: "FirstCare" });
+    expect(screen.queryByRole("button", { name: "Mental health" })).not.toBeInTheDocument();
   });
 });

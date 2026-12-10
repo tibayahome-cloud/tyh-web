@@ -60,8 +60,14 @@ describe("TelemedicineRequestDialog catalog caching", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     fetchCategoriesMock.mockResolvedValue([{ id: "cat-1", name: "General" }]);
-    fetchSubcategoriesMock.mockResolvedValue([]);
-    fetchCatalogServicesMock.mockResolvedValue([]);
+    // One specialty with one service, so the care area has something to book and its button is shown.
+    fetchSubcategoriesMock.mockResolvedValue([
+      { id: "sub-1", categoryId: "cat-1", key: "gp", name: "General practitioner", description: null, status: "active", displayOrder: 0 }
+    ]);
+    fetchCatalogServicesMock.mockResolvedValue([
+      { id: "svc-1", subcategoryId: "sub-1", key: "gp-video", name: "GP video consultation", description: null, basePriceCents: 100000,
+        currency: "KES", defaultEstimateMinutes: 30, isEmergencyCapable: false, status: "active", tags: [] }
+    ]);
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   });
 
@@ -93,7 +99,7 @@ describe("TelemedicineRequestDialog catalog caching", () => {
     unmount();
     renderDialog(vi.fn());
 
-    await screen.findByText("General");
+    await screen.findByRole("button", { name: "General" });
     expect(fetchCategoriesMock).toHaveBeenCalledTimes(1);
     expect(fetchSubcategoriesMock).toHaveBeenCalledTimes(1);
     expect(fetchCatalogServicesMock).toHaveBeenCalledTimes(1);
