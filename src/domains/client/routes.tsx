@@ -19,7 +19,8 @@ const ClientProfilePage = lazyWithRetry(() => import("./pages/Profile"));
 const ClientSettingsPage = lazyWithRetry(() => import("./pages/Settings"));
 const ClientInboxPage = lazyWithRetry(() => import("./pages/Inbox"));
 
-const buildRoutes = (): RouteObject[] => [
+// Exported so tests can check that every link into the app lands on a real page (an unmatched path here renders nothing).
+export const buildRoutes = (): RouteObject[] => [
   {
     element: <ClientShell />,
     children: [
