@@ -3,7 +3,7 @@ import { api } from "./api";
 // Where specialists are plentiful, thin or missing. Every number is worked out on the server, so this page
 // never adds anything up itself.
 
-export type CoverageLevel = "none" | "thin" | "ok";
+export type CoverageLevel = "none" | "not_bookable" | "thin" | "ok";
 
 export type CoverageSpecialty = {
   id: string;
@@ -59,6 +59,8 @@ export type SpecialistCoverage = {
     specialisations: number;
     specialisations_without_provider: number;
     specialisations_with_one_provider: number;
+    // Older API versions leave it out.
+    specialisations_not_bookable?: number;
     offered_without_provider: number;
     waiting_for_clinician: number;
   };

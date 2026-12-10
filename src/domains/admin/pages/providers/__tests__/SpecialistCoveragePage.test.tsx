@@ -133,6 +133,20 @@ describe("SpecialistCoveragePage", () => {
     expect(within(within(table).getByRole("row", { name: /Cardiology/ })).getByText("Covered")).toBeInTheDocument();
   });
 
+  it("names a specialty that has people but nobody can book, and counts it under the no-provider card", async () => {
+    const data = coverage();
+    data.totals.specialisations_not_bookable = 1;
+    data.specialisations[1] = { ...data.specialisations[1], bookable_clinicians: 0, facilities_offering: 0, level: "not_bookable" };
+    apiGet.mockResolvedValue({ data: { data } });
+    render(<SpecialistCoveragePage />, { wrapper });
+
+    const table = await screen.findByRole("table", { name: /each specialty/i });
+    expect(within(within(table).getByRole("row", { name: /Cardiology/ })).getByText("Can't be booked")).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("group", { name: "Specialties with no provider" })).getByText("Of 3 active specialties; 1 more can't be booked")
+    ).toBeInTheDocument();
+  });
+
   it("opens a facility to show each service with its providers", async () => {
     apiGet.mockResolvedValue({ data: { data: coverage() } });
     render(<SpecialistCoveragePage />, { wrapper });
