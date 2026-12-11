@@ -229,7 +229,15 @@ const ConsultationRow = ({
           )}
         </div>
       </div>
-      {presence && <ConsultationPresence presence={presence} scheduledAt={booking.scheduledAt} timezone={timezone} now={now} />}
+      {presence && (
+        <ConsultationPresence
+          presence={presence}
+          scheduledAt={booking.scheduledAt}
+          durationMinutes={booking.estimateDurationMinutes}
+          timezone={timezone}
+          now={now}
+        />
+      )}
     </Link>
   );
 };
