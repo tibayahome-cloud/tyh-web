@@ -58,15 +58,18 @@ const updatedAt = (iso: string | null | undefined) => {
   }).format(when);
 };
 
+// Not every browser (nor the test DOM) has scrollIntoView; without it the page simply does not scroll.
+const scrollToDetail = () => document.getElementById("coverage-detail")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+
 const matches = (text: string, needle: string) => text.toLowerCase().includes(needle.trim().toLowerCase());
 
 const chip = (active: boolean) =>
-  `inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3 text-sm font-medium ring-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-tiba-blue/50 ${
+  `inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-sm font-medium ring-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-tiba-blue/50 ${
     active ? "bg-tiba-blue text-white ring-tiba-blue" : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-50"
   }`;
 
 const field =
-  "min-h-[40px] rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-tiba-blue focus:outline-none focus:ring-2 focus:ring-tiba-blue/20";
+  "min-h-[44px] rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-tiba-blue focus:outline-none focus:ring-2 focus:ring-tiba-blue/20";
 
 const panel = "rounded-xl bg-white ring-1 ring-slate-200";
 
@@ -170,10 +173,27 @@ const SpecialistCoveragePage = () => {
 
   const gapCount = specialties.filter(isGap).length;
   const thinCount = specialties.filter((row) => row.level === "thin").length;
-  const bookableCount = specialties.length - gapCount;
+  // Only the levels that mean someone can be booked; a level the page does not know yet is not counted as covered.
+  const bookableCount = specialties.filter((row) => row.level === "thin" || row.level === "ok").length;
 
   const selectedSpecialty = selection?.kind === "specialty" ? specialties.find((row) => row.id === selection.id) : undefined;
-  const selectedFacility = selection?.kind === "facility" ? facilities.find((row) => row.id === selection.id) : undefined;
+  // A provider's facility may offer nothing yet, so it is not in the facility view: open it from the provider list anyway.
+  const selectedFacility =
+    selection?.kind === "facility"
+      ? facilities.find((row) => row.id === selection.id) ??
+        (() => {
+          const someone = (providers ?? []).find((item) => item.facility_id === selection.id);
+          return someone
+            ? { id: someone.facility_id, name: someone.facility_name, county: someone.county, services: [], services_offered: 0, services_without_provider: 0 }
+            : undefined;
+        })()
+      : undefined;
+  const facilityOptions = useMemo(() => {
+    const byId = new Map<string, string>();
+    facilities.forEach((item) => byId.set(item.id, item.name));
+    (providers ?? []).forEach((item) => byId.set(item.facility_id, item.facility_name));
+    return [...byId.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [facilities, providers]);
 
   const showProvidersFor = (specialtyId: string) => {
     setProviderSpecialty(specialtyId);
@@ -181,7 +201,7 @@ const SpecialistCoveragePage = () => {
     setProviderStatus("all");
     setTab("providers");
     setSelection(null);
-    window.requestAnimationFrame(() => document.getElementById("coverage-detail")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    window.requestAnimationFrame(scrollToDetail);
   };
 
   return (
@@ -239,7 +259,7 @@ const SpecialistCoveragePage = () => {
                 {data.totals.waiting_for_clinician > 0 && (
                   <>
                     <span className="hidden sm:inline">{" · "}</span>
-                    <Link to="/admin/telemedicine" className="font-semibold text-tiba-blue hover:underline">
+                    <Link to="/admin/telemedicine" className="inline-flex min-h-[44px] items-center font-semibold text-tiba-blue hover:underline">
                       Assign now
                     </Link>
                   </>
@@ -370,7 +390,7 @@ const SpecialistCoveragePage = () => {
                   onClick={() => {
                     setTab("facilities");
                     setOnlyGaps(false);
-                    document.getElementById("coverage-detail")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    scrollToDetail();
                   }}
                   className="min-h-[44px] border-t border-slate-100 px-4 text-left text-sm font-semibold text-tiba-blue hover:bg-slate-50"
                 >
@@ -394,8 +414,15 @@ const SpecialistCoveragePage = () => {
                   role="tab"
                   id={`coverage-tab-${key}`}
                   aria-selected={tab === key}
-                  aria-controls={`coverage-panel-${key}`}
+                  aria-controls={tab === key ? `coverage-panel-${key}` : undefined}
+                  tabIndex={tab === key ? 0 : -1}
                   onClick={() => setTab(key)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+                    const next: DetailTab = tab === "facilities" ? "providers" : "facilities";
+                    setTab(next);
+                    window.requestAnimationFrame(() => document.getElementById(`coverage-tab-${next}`)?.focus());
+                  }}
                   className={`min-h-[44px] rounded-t-lg px-4 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-tiba-blue/50 ${
                     tab === key ? "border-b-2 border-tiba-blue text-tiba-blue" : "text-slate-600 hover:text-slate-900"
                   }`}
@@ -433,7 +460,7 @@ const SpecialistCoveragePage = () => {
                         {shownFacilities.map((item) => (
                           <tr key={item.id} className="hover:bg-slate-50">
                             <th scope="row" className="px-3 py-2 font-medium">
-                              <button type="button" onClick={() => setSelection({ kind: "facility", id: item.id })} className="min-h-[36px] text-left text-tiba-blue hover:underline">
+                              <button type="button" onClick={() => setSelection({ kind: "facility", id: item.id })} className="min-h-[44px] text-left text-tiba-blue hover:underline">
                                 {item.name}
                               </button>
                               {item.county && <span className="block text-xs font-normal text-slate-600">{item.county}</span>}
@@ -482,13 +509,11 @@ const SpecialistCoveragePage = () => {
                       </label>
                       <select id="provider-facility" value={providerFacility} onChange={(event) => setProviderFacility(event.target.value)} className={`${field} max-w-[16rem]`}>
                         <option value="">All facilities</option>
-                        {[...facilities]
-                          .sort((a, b) => a.name.localeCompare(b.name))
-                          .map((row) => (
-                            <option key={row.id} value={row.id}>
-                              {row.name}
-                            </option>
-                          ))}
+                        {facilityOptions.map((row) => (
+                          <option key={row.id} value={row.id}>
+                            {row.name}
+                          </option>
+                        ))}
                       </select>
                       <label className="relative min-w-[10rem] flex-1">
                         <span className="sr-only">Search providers</span>
@@ -504,7 +529,7 @@ const SpecialistCoveragePage = () => {
                             setProviderStatus("all");
                             setProviderSearch("");
                           }}
-                          className="min-h-[40px] px-2 text-sm font-semibold text-tiba-blue hover:underline"
+                          className="min-h-[44px] px-2 text-sm font-semibold text-tiba-blue hover:underline"
                         >
                           Clear filters
                         </button>
@@ -540,7 +565,7 @@ const SpecialistCoveragePage = () => {
                                   <button
                                     type="button"
                                     onClick={() => setSelection({ kind: "facility", id: item.facility_id })}
-                                    className="block text-left text-xs font-normal text-tiba-blue hover:underline"
+                                    className="block min-h-[44px] text-left text-xs font-normal text-tiba-blue hover:underline"
                                   >
                                     {item.facility_name}
                                   </button>

@@ -220,7 +220,7 @@ describe("SpecialistCoveragePage", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Video off/ }));
     expect(within(table).getByText("Dr Example Two")).toBeInTheDocument();
     expect(within(table).queryByText("Dr Example One")).not.toBeInTheDocument();
-    expect(within(table).getByText("Switch on video consultations for this provider")).toBeInTheDocument();
+    expect(within(table).getByText("Their facility offers their specialty: switch on video consultations")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(within(table).getAllByRole("row")).toHaveLength(4);
@@ -276,4 +276,16 @@ describe("SpecialistCoveragePage", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Providers/ }));
     expect(screen.getAllByText("Unknown").length).toBeGreaterThan(0);
   });
+
+  it("opens a provider's facility even when it offers nothing yet", async () => {
+    await load();
+    fireEvent.click(screen.getByRole("tab", { name: /Providers/ }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Example Clinic A" }));
+
+    const facility = await screen.findByRole("dialog", { name: "Example Clinic A" });
+    expect(within(facility).getByText("Nurse Example Three")).toBeInTheDocument();
+    expect(within(facility).getByText("Every service here has someone who can deliver it.")).toBeInTheDocument();
+  });
 });
+

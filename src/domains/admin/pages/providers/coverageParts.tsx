@@ -40,7 +40,7 @@ export const PROVIDER_STATUS: Record<CoverageProviderStatus, { label: string; cl
   video_off: {
     label: "Video off",
     className: "bg-amber-50 text-amber-900 ring-amber-200",
-    hint: "Switch on video consultations for this provider"
+    hint: "Their facility offers their specialty: switch on video consultations"
   },
   not_offered: {
     label: "Not offered there",
@@ -48,9 +48,9 @@ export const PROVIDER_STATUS: Record<CoverageProviderStatus, { label: string; cl
     hint: "Their facility does not offer any of their specialties"
   },
   no_specialty: {
-    label: "No specialty",
+    label: "No video specialty",
     className: "bg-slate-50 text-slate-700 ring-slate-200",
-    hint: "Give this provider a specialty"
+    hint: "Home or in-person work only, or no specialty given yet"
   }
 };
 
@@ -105,10 +105,10 @@ export const SidePanel = ({ open, title, subtitle, onClose, children }: SidePane
     anchor="right"
     open={open}
     onClose={onClose}
-    PaperProps={{ sx: { width: { xs: "100%", sm: 480 }, maxWidth: "100%" } }}
+    PaperProps={{ role: "dialog", "aria-modal": true, "aria-label": title, sx: { width: { xs: "100%", sm: 480 }, maxWidth: "100%" } }}
     ModalProps={{ keepMounted: false }}
   >
-    <div className="flex h-full flex-col" role="dialog" aria-label={title}>
+    <div className="flex h-full flex-col">
       <div className="flex items-start gap-3 border-b border-slate-200 px-5 py-4">
         <div className="min-w-0 flex-1">
           <h2 className="text-lg font-semibold text-slate-950">{title}</h2>
@@ -162,6 +162,7 @@ export const SpecialtyDetail = ({
         <Stat label="Bookings, 30 days" value={specialty.bookings_30d} />
         <Stat label="Bookings, 90 days" value={specialty.bookings_90d} />
         <Stat label="Waiting now" value={specialty.waiting_for_clinician} tone={specialty.waiting_for_clinician ? "warn" : undefined} />
+        <Stat label="Bookings per holder, 90 days" value={specialty.bookings_90d_per_provider ?? "Nobody holds it"} />
       </dl>
 
       <section aria-labelledby="sp-facilities">
@@ -243,7 +244,11 @@ export const FacilityDetail = ({
           {service.specialty_name && service.specialty_id && (
             <>
               {", "}
-              <button type="button" onClick={() => onOpenSpecialty(service.specialty_id as string)} className="text-tiba-blue hover:underline">
+              <button
+                type="button"
+                onClick={() => onOpenSpecialty(service.specialty_id as string)}
+                className="inline-flex min-h-[44px] items-center text-tiba-blue hover:underline"
+              >
                 {service.specialty_name}
               </button>
             </>
