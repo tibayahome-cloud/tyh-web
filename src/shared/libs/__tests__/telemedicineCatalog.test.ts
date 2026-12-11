@@ -58,6 +58,22 @@ describe("telemedicine catalog client", () => {
     expect(mockGet).toHaveBeenCalledWith("/public/telemedicine/catalog/services", { params: undefined });
   });
 
+  it("reads the cheapest clinic price and length, and leaves them null when the API sends none", async () => {
+    mockGet.mockResolvedValueOnce({
+      data: {
+        data: [
+          { id: "s1", subcategory_id: "sc1", base_price_cents: 250000, from_price_cents: 50000, from_currency: "KES", from_estimate_minutes: 60 },
+          { id: "s2", subcategory_id: "sc1", base_price_cents: 250000 }
+        ]
+      }
+    });
+
+    await expect(fetchTelemedicineCatalogServices()).resolves.toEqual([
+      expect.objectContaining({ id: "s1", basePriceCents: 250000, fromPriceCents: 50000, fromCurrency: "KES", fromEstimateMinutes: 60 }),
+      expect.objectContaining({ id: "s2", fromPriceCents: null, fromCurrency: null, fromEstimateMinutes: null })
+    ]);
+  });
+
   it("preserves inactive entries for admin catalog management", async () => {
     mockGet.mockResolvedValueOnce({
       data: { data: [{ id: "c1", key: "medical", name: "Medical", status: "suspended" }] }

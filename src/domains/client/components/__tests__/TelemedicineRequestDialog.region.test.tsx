@@ -3,8 +3,7 @@
  * when it is not (a number from outside Kenya), it says plainly that remote consultations are in Kenya for now.
  */
 
-import { render, screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -79,24 +78,12 @@ describe("the booking dialog and the client's country", () => {
     expect(screen.queryByText(/country required/i)).not.toBeInTheDocument();
   });
 
-  it("says remote consultations are in Kenya for now, instead of the clinics, when the country is not known", async () => {
+  it("shows the clinics when a signed-in person's country is not known, as a visitor would see them", async () => {
     auth.countryCode = null;
     renderDialog();
 
-    expect(await screen.findByText(/Remote consultations are available in Kenya for now/)).toBeInTheDocument();
-    expect(screen.queryByText(FACILITY.name)).not.toBeInTheDocument();
+    expect(await screen.findByText(FACILITY.name)).toBeInTheDocument();
+    expect(screen.queryByText(/available in Kenya for now/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/country required/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: /country/i })).not.toBeInTheDocument();
-  });
-
-  it("closes from the notice", async () => {
-    auth.countryCode = null;
-    const user = userEvent.setup();
-    const onClose = renderDialog();
-
-    // The dialog's own close icon is also named "Close", so reach for the one inside the notice.
-    await user.click(within(await screen.findByRole("status")).getByRole("button", { name: "Close" }));
-
-    expect(onClose).toHaveBeenCalled();
   });
 });

@@ -5,7 +5,6 @@
  */
 
 import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -53,16 +52,11 @@ describe("telemedicine page and the client's country", () => {
     expect(screen.queryByText(/country required/i)).not.toBeInTheDocument();
   });
 
-  it("tells a number outside Kenya that remote consultations are in Kenya for now, and takes them to add one", async () => {
+  it("says nothing about a country when it is not known either: being signed in is never an obstacle", () => {
     auth.user = { id: "u1", countryCode: null };
-    const user = userEvent.setup();
     renderPage();
 
-    expect(screen.getByRole("status")).toHaveTextContent("Remote consultations are available in Kenya for now");
-    expect(screen.queryByText(/country required/i)).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Update phone number" }));
-
-    expect(await screen.findByText("profile page")).toBeInTheDocument();
+    expect(screen.queryByText(/available in Kenya for now/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Book a consultation/ })).toBeEnabled();
   });
 });
