@@ -23,8 +23,8 @@ const presence = (summary: string, client: ParticipantPresence, provider: Partic
   provider
 });
 
-const show = (value: Presence, now = at(1)) =>
-  render(<ConsultationPresence presence={value} scheduledAt={START} timezone="Africa/Nairobi" now={now} />);
+const show = (value: Presence, now = at(1), durationMinutes = 30) =>
+  render(<ConsultationPresence presence={value} scheduledAt={START} durationMinutes={durationMinutes} timezone="Africa/Nairobi" now={now} />);
 
 describe("ConsultationPresence", () => {
   it("says both are in the call, with when each joined", () => {
@@ -69,6 +69,19 @@ describe("ConsultationPresence", () => {
   it("says how late it is once the start has passed by five minutes", () => {
     show(presence("nobody", side("not_joined"), side("not_joined")), at(7));
     expect(screen.getByText("Nobody in the call · started 7 min ago")).toBeInTheDocument();
+  });
+
+  it("says when the slot ended, in hours or days, instead of counting minutes since the start", () => {
+    show(presence("nobody", side("no_signal", { joinedAt: "2026-12-11T08:14:00.000Z" }), side("not_joined")), at(30 + 23 * 60 + 4));
+    expect(screen.getByText("Slot ended 23 h ago · nobody in the call")).toBeInTheDocument();
+
+    show(presence("nobody", side("not_joined"), side("not_joined")), at(60 + 3 * 24 * 60), 60);
+    expect(screen.getByText("Slot ended 3 days ago · nobody in the call")).toBeInTheDocument();
+  });
+
+  it("says just now at the moment the slot ends", () => {
+    show(presence("nobody", side("not_joined"), side("not_joined")), at(30));
+    expect(screen.getByText("Slot ended just now · nobody in the call")).toBeInTheDocument();
   });
 
   it("says the call ended", () => {

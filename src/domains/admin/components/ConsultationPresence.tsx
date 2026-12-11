@@ -60,7 +60,20 @@ const sideLine = (
   }
 };
 
-const summaryOf = (presence: Presence, lateMinutes: number | null): { tone: Tone; text: string } => {
+// "7 min ago", "3 h ago", "2 days ago": a count of minutes stops meaning anything past an hour.
+export const ago = (minutes: number) => {
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
+  const days = Math.floor(minutes / (24 * 60));
+  return `${days} ${days === 1 ? "day" : "days"} ago`;
+};
+
+const summaryOf = (
+  presence: Presence,
+  lateMinutes: number | null,
+  minutesSinceEnd: number | null
+): { tone: Tone; text: string } => {
   const late = lateMinutes !== null && lateMinutes * 60_000 >= LATE_AFTER_MS;
   switch (presence.summary) {
     case "both_in_call":
@@ -72,8 +85,12 @@ const summaryOf = (presence: Presence, lateMinutes: number | null): { tone: Tone
     case "ended":
       return { tone: "quiet", text: "Call ended" };
     case "nobody":
-      return late
-        ? { tone: "warn", text: `Nobody in the call · started ${lateMinutes} min ago` }
+      // Once the booked slot is over, how long ago it ended is what matters, not how long ago it started.
+      if (minutesSinceEnd !== null && minutesSinceEnd >= 0) {
+        return { tone: "warn", text: `Slot ended ${ago(minutesSinceEnd)} · nobody in the call` };
+      }
+      return late && lateMinutes !== null
+        ? { tone: "warn", text: `Nobody in the call · started ${ago(lateMinutes)}` }
         : { tone: "quiet", text: "Nobody in the call yet" };
     default:
       return { tone: "quiet", text: "Unknown" };
@@ -83,14 +100,17 @@ const summaryOf = (presence: Presence, lateMinutes: number | null): { tone: Tone
 type ConsultationPresenceProps = {
   presence: Presence;
   scheduledAt: string | null | undefined;
+  // The booked length; taken as 60 minutes when the booking does not say, as the server does.
+  durationMinutes?: number | null;
   timezone: string | undefined;
   now: number;
 };
 
-export const ConsultationPresence = ({ presence, scheduledAt, timezone, now }: ConsultationPresenceProps) => {
+export const ConsultationPresence = ({ presence, scheduledAt, durationMinutes, timezone, now }: ConsultationPresenceProps) => {
   const sinceStart = minutesSince(scheduledAt, now);
   const late = sinceStart !== null && sinceStart * 60_000 >= LATE_AFTER_MS && !presence.ended;
-  const summary = summaryOf(presence, sinceStart);
+  const sinceEnd = sinceStart === null ? null : sinceStart - (durationMinutes && durationMinutes > 0 ? durationMinutes : 60);
+  const summary = summaryOf(presence, sinceStart, sinceEnd);
   const sides: Array<{ label: string; side: ParticipantPresence }> = [
     { label: "Client", side: presence.client },
     { label: "Provider", side: presence.provider }
