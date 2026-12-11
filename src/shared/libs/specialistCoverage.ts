@@ -19,6 +19,29 @@ export type CoverageSpecialty = {
   bookings_90d_per_provider: number | null;
   waiting_for_clinician: number;
   level: CoverageLevel;
+  // Each facility offering the specialty, with how many of its clinicians can be booked there. Older API versions
+  // leave it out.
+  facilities?: CoverageSpecialtyFacility[];
+};
+
+export type CoverageSpecialtyFacility = {
+  facility_id: string;
+  name: string;
+  county: string | null;
+  bookable_clinicians: number;
+};
+
+export type CoverageProviderStatus = "bookable" | "video_off" | "not_offered" | "no_specialty";
+
+export type CoverageProvider = {
+  id: string;
+  name: string;
+  facility_id: string;
+  facility_name: string;
+  county: string | null;
+  video_on: boolean;
+  status: CoverageProviderStatus;
+  specialties: Array<{ id: string; name: string; bookable: boolean }>;
 };
 
 export type CoverageKind = "video" | "home";
@@ -67,6 +90,8 @@ export type SpecialistCoverage = {
   offered_without_provider: CoverageGap[];
   specialisations: CoverageSpecialty[];
   facilities: CoverageFacility[];
+  // Older API versions leave it out.
+  providers?: CoverageProvider[];
 };
 
 export const specialistCoverageKey = ["admin", "specialist-coverage"] as const;
