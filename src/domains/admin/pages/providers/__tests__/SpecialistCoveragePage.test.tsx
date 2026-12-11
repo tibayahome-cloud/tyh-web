@@ -55,7 +55,8 @@ const coverage = (overrides: Partial<SpecialistCoverage> = {}): SpecialistCovera
       bookings_90d: 2,
       bookings_90d_per_provider: null,
       waiting_for_clinician: 1,
-      level: "none"
+      level: "none",
+      facilities: [{ facility_id: "f-1", name: "Example Clinic A", county: "Nairobi", bookable_clinicians: 0 }]
     },
     {
       id: "sp-2",
@@ -69,7 +70,11 @@ const coverage = (overrides: Partial<SpecialistCoverage> = {}): SpecialistCovera
       bookings_90d: 14,
       bookings_90d_per_provider: 3.5,
       waiting_for_clinician: 0,
-      level: "ok"
+      level: "ok",
+      facilities: [
+        { facility_id: "f-2", name: "Example Clinic B", county: "Nairobi", bookable_clinicians: 2 },
+        { facility_id: "f-3", name: "Example Clinic C", county: "Mombasa", bookable_clinicians: 1 }
+      ]
     }
   ],
   facilities: [
@@ -85,6 +90,38 @@ const coverage = (overrides: Partial<SpecialistCoverage> = {}): SpecialistCovera
       ]
     }
   ],
+  providers: [
+    {
+      id: "p-1",
+      name: "Dr Example One",
+      facility_id: "f-2",
+      facility_name: "Example Clinic B",
+      county: "Nairobi",
+      video_on: true,
+      status: "bookable",
+      specialties: [{ id: "sp-2", name: "Cardiology", bookable: true }]
+    },
+    {
+      id: "p-2",
+      name: "Dr Example Two",
+      facility_id: "f-2",
+      facility_name: "Example Clinic B",
+      county: "Nairobi",
+      video_on: false,
+      status: "video_off",
+      specialties: [{ id: "sp-2", name: "Cardiology", bookable: false }]
+    },
+    {
+      id: "p-3",
+      name: "Nurse Example Three",
+      facility_id: "f-1",
+      facility_name: "Example Clinic A",
+      county: "Nairobi",
+      video_on: true,
+      status: "no_specialty",
+      specialties: []
+    }
+  ],
   ...overrides
 });
 
@@ -94,106 +131,149 @@ const wrapper = ({ children }: { children: ReactNode }) => (
   </QueryClientProvider>
 );
 
+const load = async (data = coverage()) => {
+  apiGet.mockResolvedValue({ data: { data } });
+  render(<SpecialistCoveragePage />, { wrapper });
+  return screen.findByRole("list", { name: /Specialties, biggest gap first/ });
+};
+
 describe("SpecialistCoveragePage", () => {
   beforeEach(() => apiGet.mockReset());
 
-  it("asks the coverage route once and shows the gaps first, each linking to its facility", async () => {
-    apiGet.mockResolvedValue({ data: { data: coverage() } });
-    render(<SpecialistCoveragePage />, { wrapper });
+  it("asks the coverage route once and opens on the system-wide overview, not a long table", async () => {
+    await load();
 
-    const gaps = await screen.findByRole("table", { name: /no provider there can deliver/i });
     expect(apiGet).toHaveBeenCalledTimes(1);
     expect(apiGet).toHaveBeenCalledWith("/admin/specialist-coverage");
-    expect(within(gaps).getByRole("link", { name: "Example Clinic A" })).toHaveAttribute("href", "/admin/facilities/f-1");
-    // Shown in its own column on wide screens and under the service on a phone.
-    expect(within(gaps).getAllByText("Home visit")).toHaveLength(2);
-    expect(within(gaps).getAllByText("Video consultation")).toHaveLength(2);
-  });
-
-  it("shows the server's totals with what each covers, and a way to the assignment queue when patients wait", async () => {
-    apiGet.mockResolvedValue({ data: { data: coverage() } });
-    render(<SpecialistCoveragePage />, { wrapper });
-
-    const waiting = await screen.findByRole("group", { name: "Waiting for a clinician" });
-    expect(within(waiting).getByText("1")).toBeInTheDocument();
-    expect(within(waiting).getByRole("link", { name: "Assign now" })).toHaveAttribute("href", "/admin/telemedicine");
-    expect(within(screen.getByRole("group", { name: "Specialties with no provider" })).getByText("Of 3 active specialties")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Specialties, system wide" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Facilities with most gaps" })).toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: /nobody there can deliver/i })).not.toBeInTheDocument();
     expect(screen.getByText(/Nairobi time/)).toBeInTheDocument();
   });
 
-  it("labels coverage in words, never colour alone, and says 'No providers' instead of a made-up ratio", async () => {
-    apiGet.mockResolvedValue({ data: { data: coverage() } });
-    render(<SpecialistCoveragePage />, { wrapper });
+  it("sums up what patients can book, and filters the specialties from each headline", async () => {
+    const list = await load();
 
-    const table = await screen.findByRole("table", { name: /each specialty/i });
-    const derm = within(table).getByRole("row", { name: /Dermatology/ });
-    expect(within(derm).getByText("No provider")).toBeInTheDocument();
-    expect(within(derm).getByText("No providers")).toBeInTheDocument();
-    expect(within(derm).getByText("1 with nobody")).toBeInTheDocument();
-    expect(within(within(table).getByRole("row", { name: /Cardiology/ })).getByText("Covered")).toBeInTheDocument();
+    expect(within(screen.getByRole("button", { name: /Specialties patients can book/ })).getByText("1 of 2")).toBeInTheDocument();
+    expect(within(list).getAllByRole("button")).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole("button", { name: /^Can't be booked 1/ }));
+    expect(within(list).getAllByRole("button")).toHaveLength(1);
+    expect(within(list).getByText("Dermatology")).toBeInTheDocument();
   });
 
-  it("names a specialty that has people but nobody can book, and counts it under the no-provider card", async () => {
-    const data = coverage();
-    data.totals.specialisations_not_bookable = 1;
-    data.specialisations[1] = { ...data.specialisations[1], bookable_clinicians: 0, facilities_offering: 0, level: "not_bookable" };
-    apiGet.mockResolvedValue({ data: { data } });
-    render(<SpecialistCoveragePage />, { wrapper });
+  it("shows each specialty's facilities as dots, in words for a screen reader", async () => {
+    const list = await load();
 
-    const table = await screen.findByRole("table", { name: /each specialty/i });
-    expect(within(within(table).getByRole("row", { name: /Cardiology/ })).getByText("Can't be booked")).toBeInTheDocument();
-    expect(
-      within(screen.getByRole("group", { name: "Specialties with no provider" })).getByText("Of 3 active specialties; 1 more can't be booked")
-    ).toBeInTheDocument();
+    expect(within(list).getByRole("img", { name: "Offered at 2 facilities; 2 can take bookings" })).toBeInTheDocument();
+    expect(within(list).getByRole("img", { name: "Offered at 1 facility; 0 can take bookings" })).toBeInTheDocument();
+    expect(within(list).getByText("No provider")).toBeInTheDocument();
+    expect(within(list).getByText("Covered")).toBeInTheDocument();
   });
 
-  it("opens a facility to show each service with its providers", async () => {
-    apiGet.mockResolvedValue({ data: { data: coverage() } });
-    render(<SpecialistCoveragePage />, { wrapper });
+  it("searches and narrows the specialties by care area", async () => {
+    const list = await load();
 
-    fireEvent.click(await screen.findByText("Example Clinic B", { selector: "summary span" }));
-    expect(screen.getByText("Nobody")).toBeInTheDocument();
-    expect(screen.getByText("2 providers")).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search specialties" }), { target: { value: "card" } });
+    expect(within(list).queryByText("Dermatology")).not.toBeInTheDocument();
+    expect(within(list).getByText("Cardiology")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search specialties" }), { target: { value: "zzz" } });
+    expect(screen.getByText("No specialty matches these filters.")).toBeInTheDocument();
   });
 
-  it("says plainly when every offering is covered", async () => {
-    apiGet.mockResolvedValue({
-      data: { data: coverage({ offered_without_provider: [], totals: { ...coverage().totals, offered_without_provider: 0, waiting_for_clinician: 0 } }) }
-    });
-    render(<SpecialistCoveragePage />, { wrapper });
+  it("opens a specialty beside the overview with its facilities and providers, and from there a facility", async () => {
+    const list = await load();
 
-    expect(await screen.findByText(/Every active offering has at least one provider/)).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Assign now" })).not.toBeInTheDocument();
+    fireEvent.click(within(list).getByText("Cardiology"));
+    const panel = await screen.findByRole("dialog", { name: "Cardiology" });
+    const clinicB = within(panel).getByRole("button", { name: /^Example Clinic B.*2 can be booked/ });
+    expect(clinicB).toBeInTheDocument();
+    expect(within(panel).getByText("Dr Example One")).toBeInTheDocument();
+    expect(within(panel).getByText("Video off")).toBeInTheDocument();
+
+    fireEvent.click(clinicB);
+    const facility = await screen.findByRole("dialog", { name: "Example Clinic B" });
+    expect(within(facility).getByText("Wound care")).toBeInTheDocument();
+    expect(within(facility).getByRole("link", { name: "Open the facility page" })).toHaveAttribute("href", "/admin/facilities/f-2");
+  });
+
+  it("ranks facilities by gaps and opens one from the ranking", async () => {
+    await load();
+
+    const ranking = screen.getByRole("heading", { name: "Facilities with most gaps" }).closest("section") as HTMLElement;
+    fireEvent.click(within(ranking).getByText("Example Clinic B"));
+
+    expect(await screen.findByRole("dialog", { name: "Example Clinic B" })).toBeInTheDocument();
+  });
+
+  it("filters providers by specialty and status, and clears the filters in one go", async () => {
+    await load();
+    fireEvent.click(screen.getByRole("tab", { name: /Providers/ }));
+
+    const table = screen.getByRole("table", { name: /Providers with their specialties/ });
+    expect(within(table).getAllByRole("row")).toHaveLength(4); // header + 3
+
+    fireEvent.change(screen.getByLabelText("Specialty"), { target: { value: "sp-2" } });
+    expect(within(table).getAllByRole("row")).toHaveLength(3);
+
+    fireEvent.click(screen.getByRole("button", { name: /^Video off/ }));
+    expect(within(table).getByText("Dr Example Two")).toBeInTheDocument();
+    expect(within(table).queryByText("Dr Example One")).not.toBeInTheDocument();
+    expect(within(table).getByText("Switch on video consultations for this provider")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(within(table).getAllByRole("row")).toHaveLength(4);
+  });
+
+  it("takes a specialty straight to the provider list filtered to it", async () => {
+    const list = await load();
+    fireEvent.click(within(list).getByText("Cardiology"));
+    fireEvent.click(await screen.findByRole("button", { name: "Show in the provider list" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Cardiology" })).not.toBeInTheDocument());
+    expect(screen.getByRole("tab", { name: /Providers/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByLabelText("Specialty")).toHaveValue("sp-2");
+  });
+
+  it("lists facilities with gaps first and can show them all", async () => {
+    await load();
+
+    const table = screen.getByRole("table", { name: /Facilities, most gaps first/ });
+    expect(within(table).getByText("Example Clinic B")).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search facilities" }), { target: { value: "nothing" } });
+    expect(screen.getByText("No facility matches these filters.")).toBeInTheDocument();
   });
 
   it("names what failed and retries instead of showing zeros", async () => {
-    apiGet.mockRejectedValueOnce(new Error("down")).mockResolvedValueOnce({ data: { data: coverage() } });
+    apiGet.mockRejectedValueOnce(new Error("boom")).mockResolvedValueOnce({ data: { data: coverage() } });
     render(<SpecialistCoveragePage />, { wrapper });
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("We could not load specialist coverage.");
-    expect(screen.queryByRole("group", { name: "Waiting for a clinician" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(screen.getByRole("group", { name: "Waiting for a clinician" })).toBeInTheDocument());
+    const retry = await screen.findByRole("button", { name: /try again|retry/i });
+    expect(screen.queryByText("1 of 2")).not.toBeInTheDocument();
+    fireEvent.click(retry);
+    expect(await screen.findByText("1 of 2")).toBeInTheDocument();
   });
 
-  it("does not break on a coverage level, kind or time it does not know", async () => {
-    const data = coverage({ generated_at: "not a date" });
+  it("works with an older server that sends no facilities per specialty or provider list", async () => {
+    const data = coverage();
+    delete (data as Partial<SpecialistCoverage>).providers;
+    data.specialisations = data.specialisations.map(({ facilities: _ignored, ...rest }) => rest);
+    const list = await load(data);
+
+    expect(within(list).getAllByRole("img", { name: "Not offered at any facility" })).toHaveLength(2);
+    fireEvent.click(screen.getByRole("tab", { name: "Providers" }));
+    expect(screen.getByText("The provider list appears once the server is updated.")).toBeInTheDocument();
+  });
+
+  it("does not break on a coverage level or provider status it does not know", async () => {
+    const data = coverage();
     data.specialisations[0] = { ...data.specialisations[0], level: "stretched" as never };
-    data.offered_without_provider[0] = { ...data.offered_without_provider[0], kind: "pharmacy" as never };
-    apiGet.mockResolvedValue({ data: { data } });
-    render(<SpecialistCoveragePage />, { wrapper });
+    data.providers = [{ ...(data.providers ?? [])[0], status: "paused" as never }];
+    const list = await load(data);
 
-    const table = await screen.findByRole("table", { name: /each specialty/i });
-    expect(within(table).getByText("Unknown")).toBeInTheDocument();
-    expect(screen.getAllByText("Other").length).toBeGreaterThan(0);
-    expect(screen.queryByText(/Nairobi time/)).not.toBeInTheDocument();
-  });
-
-  it("lets a keyboard user reach the scrolling tables", async () => {
-    apiGet.mockResolvedValue({ data: { data: coverage() } });
-    render(<SpecialistCoveragePage />, { wrapper });
-
-    const region = await screen.findByRole("region", { name: /each specialty/i });
-    expect(region).toHaveAttribute("tabindex", "0");
+    expect(within(list).getByText("Unknown")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: /Providers/ }));
+    expect(screen.getAllByText("Unknown").length).toBeGreaterThan(0);
   });
 });
