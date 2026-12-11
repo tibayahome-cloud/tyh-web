@@ -13,8 +13,10 @@ import {
 } from "lucide-react";
 import {
     CLIENT_AMBULANCE_REQUEST_PATH,
+    CLIENT_FIND_SPECIALIST_PATH,
     CLIENT_HOME_CARE_PATH,
     PUBLIC_AMBULANCE_REQUEST_PATH,
+    PUBLIC_FIND_SPECIALIST_PATH,
     PUBLIC_HOME_CARE_BOOKING_PATH,
     telemedicineBookingPath,
     type TelemedicineChoice
@@ -42,7 +44,7 @@ export const taskTiles = (inApp: boolean): TaskTile[] => {
     const book = (choice: TelemedicineChoice) => telemedicineBookingPath(inApp, choice);
     return [
         { key: "video", label: "Video doctor consultation", icon: Video, to: book({ category: "firstcare" }), tint: "blue" },
-        { key: "specialist", label: "Find a specialist", icon: Stethoscope, to: book({ category: "specialistcare" }), tint: "blue" },
+        { key: "specialist", label: "Find a specialist", icon: Stethoscope, to: inApp ? CLIENT_FIND_SPECIALIST_PATH : PUBLIC_FIND_SPECIALIST_PATH, tint: "blue" },
         { key: "mental-health", label: "Mental health", icon: MessageCircleHeart, to: book({ category: "mental-health" }), tint: "gold" },
         { key: "lab-results", label: "Lab results review", icon: FlaskConical, to: book({ service: "follow-up-medical-consultation" }), tint: "blue" },
         { key: "scan-results", label: "Scan results review", icon: ScanLine, to: book({ service: "diagnostic-report-review" }), tint: "blue" },

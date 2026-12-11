@@ -15,6 +15,7 @@ import PaymentIcon from "@mui/icons-material/PaymentOutlined";
 import BusinessIcon from "@mui/icons-material/BusinessOutlined";
 import VideocamOutlinedIcon from "@mui/icons-material/VideocamOutlined";
 import PhoneInTalkIcon from "@mui/icons-material/PhoneInTalkOutlined";
+import MedicalServicesIcon from "@mui/icons-material/MedicalServicesOutlined";
 
 import { useToast } from "../../../shared/components/ToastProvider";
 import { useAuth } from "../../../shared/hooks/useAuth";
@@ -59,7 +60,10 @@ export const buildAdminNavItems = ({ roles, conversationUnread, documentsAttenti
     { label: "Documents", to: "/admin/documents", icon: <DescriptionOutlinedIcon />, badge: documentsAttention || undefined },
     { label: "Queue", to: "/admin/bookings", icon: <WorkIcon /> },
     ...(roles.includes("admin.super")
-      ? [{ label: "Book for a caller", to: "/admin/book-for-caller", icon: <PhoneInTalkIcon /> }]
+      ? [
+          { label: "Book for a caller", to: "/admin/book-for-caller", icon: <PhoneInTalkIcon /> },
+          { label: "Specialist coverage", to: "/admin/specialist-coverage", icon: <MedicalServicesIcon /> }
+        ]
       : []),
     { label: "Telemedicine", to: "/admin/telemedicine", icon: <VideocamOutlinedIcon /> },
     { label: "Telemedicine Health", to: "/admin/telemedicine/platform", icon: <VideocamOutlinedIcon /> },

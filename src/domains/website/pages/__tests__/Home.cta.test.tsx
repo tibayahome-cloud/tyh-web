@@ -46,6 +46,7 @@ const CLIENT_APP_HOME = "client-app-home";
 const SIGNUP_PAGE = "signup-page";
 const PUBLIC_BOOKING_PAGE = "public-booking-page";
 const PUBLIC_HOME_CARE_PAGE = "public-home-care-page";
+const SPECIALIST_FINDER_PAGE = "specialist-finder-page";
 const NOT_FOUND_FALLBACK = "not-found-fallback";
 
 /** Shows where a visitor landed, including the destination carried in ?next=. */
@@ -85,6 +86,7 @@ const renderHome = ({ isAuthenticated }: { isAuthenticated: boolean }) => {
         <Route path="/signup" element={<SignUpProbe />} />
         <Route path="/book/telemedicine" element={<BookingProbe />} />
         <Route path="/book/home-care" element={<div>{PUBLIC_HOME_CARE_PAGE}</div>} />
+        <Route path="/find-a-specialist" element={<div>{SPECIALIST_FINDER_PAGE}</div>} />
         {/* Mirrors src/app/routes.tsx: an unknown path redirects to login. */}
         <Route path="/unknown" element={<div>{NOT_FOUND_FALLBACK}</div>} />
         <Route path="*" element={<Navigate to="/unknown" replace />} />
@@ -175,7 +177,17 @@ describe("homepage calls to action", () => {
       expect(screen.queryByText(CLIENT_APP_HOME)).not.toBeInTheDocument();
     });
 
-    it.each(["Video doctor consultation", "Find a specialist", "Mental health", "Lab results review", "Scan results review", "Prescription review"])(
+    it("sends the Find a specialist tile to the public specialist finder, which then opens the booking on the specialty", async () => {
+      const user = userEvent.setup();
+      renderHome({ isAuthenticated: false });
+
+      await user.click(screen.getByRole("link", { name: "Find a specialist" }));
+
+      expect(screen.getByText(SPECIALIST_FINDER_PAGE)).toBeInTheDocument();
+      expect(screen.queryByText(SIGNUP_PAGE)).not.toBeInTheDocument();
+    });
+
+    it.each(["Video doctor consultation", "Mental health", "Lab results review", "Scan results review", "Prescription review"])(
       "sends the %s tile to the public booking page, so the visitor sees services and times before any sign-up",
       async (label) => {
         const user = userEvent.setup();
@@ -194,7 +206,6 @@ describe("homepage calls to action", () => {
   describe("what the visitor already chose is carried to the booking page", () => {
     const TILE_CHOICES: Array<[string, string]> = [
       ["Video doctor consultation", "?category=firstcare"],
-      ["Find a specialist", "?category=specialistcare"],
       ["Mental health", "?category=mental-health"],
       ["Lab results review", "?service=follow-up-medical-consultation"],
       ["Scan results review", "?service=diagnostic-report-review"],

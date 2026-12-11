@@ -18,6 +18,9 @@ export const TELEMEDICINE_BOOKING_PATH = "/app/telemedicine?book=1";
  * consultation, a clinic and a time first, and are asked for their details only then.
  */
 export const PUBLIC_TELEMEDICINE_BOOKING_PATH = "/book/telemedicine";
+/** Choose a specialty first, then book it: on the public site, and inside the app for a signed-in client. */
+export const PUBLIC_FIND_SPECIALIST_PATH = "/find-a-specialist";
+export const CLIENT_FIND_SPECIALIST_PATH = "/app/find-a-specialist";
 /** Where a visitor with no account asks for a carer to visit them at home. */
 export const PUBLIC_HOME_CARE_BOOKING_PATH = "/book/home-care";
 /** Where a visitor with no account requests an ambulance: the home care request page with the ambulance services shown. */
@@ -66,12 +69,14 @@ export const withReturnPath = (target: string, next: string | null | undefined):
  * "mental-health") to open the list filtered to it, or one service (`service`, a catalogue key such as
  * "prescription-review") to open straight at choosing a clinic. An unknown key opens the full list.
  */
-export type TelemedicineChoice = { category?: string; service?: string };
+/** A care area (category key), one service (service key) or one specialty (specialty id). */
+export type TelemedicineChoice = { category?: string; service?: string; specialty?: string };
 
 export const telemedicineBookingPath = (inApp: boolean, choice: TelemedicineChoice = {}): string => {
   const query = new URLSearchParams(inApp ? { book: "1" } : {});
   if (choice.category) query.set("category", choice.category);
   if (choice.service) query.set("service", choice.service);
+  if (choice.specialty) query.set("specialty", choice.specialty);
   const base = inApp ? "/app/telemedicine" : PUBLIC_TELEMEDICINE_BOOKING_PATH;
   const text = query.toString();
   return text ? `${base}?${text}` : base;

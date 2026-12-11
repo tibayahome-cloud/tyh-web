@@ -18,6 +18,8 @@ export type TelemedicineSubcategory = {
   status: string;
   displayOrder: number;
   category?: TelemedicineCategory | null;
+  /** From the public list only: how many clinicians a visitor can be booked with. The public list leaves out specialties with none. */
+  bookableClinicians?: number | null;
 };
 
 export type TelemedicineCatalogService = {
@@ -95,7 +97,8 @@ export const mapTelemedicineSubcategory = (value: unknown): TelemedicineSubcateg
     description: raw.description == null ? null : String(raw.description),
     status: String(raw.status ?? "active"),
     displayOrder: Number(raw.display_order ?? 0),
-    category: raw.category ? mapTelemedicineCategory(raw.category) : null
+    category: raw.category ? mapTelemedicineCategory(raw.category) : null,
+    ...(raw.bookable_clinicians == null ? {} : { bookableClinicians: Number(raw.bookable_clinicians) })
   };
 };
 
@@ -149,8 +152,10 @@ export const selectableTelemedicineSubcategories = (
     .map((subcategory) => ({ ...subcategory, category: activeCategories.get(subcategory.categoryId) ?? null }));
 };
 
+// For giving a provider a specialty, so it reads the signed-in lists: the public list leaves out specialties nobody can be
+// booked for yet, and a specialty's first provider has to be able to pick it.
 export const fetchSelectableTelemedicineSubcategories = async (): Promise<TelemedicineSubcategory[]> => {
-  const [categories, subcategories] = await Promise.all([fetchTelemedicineCategories(), fetchTelemedicineSubcategories()]);
+  const [categories, subcategories] = await Promise.all([fetchTelemedicineAdminCategories(), fetchTelemedicineAdminSubcategories()]);
   return selectableTelemedicineSubcategories(subcategories, categories);
 };
 

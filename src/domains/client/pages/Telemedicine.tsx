@@ -63,7 +63,11 @@ const ClientTelemedicinePage = () => {
   const { user } = useAuth();
   const [dialogOpen, setDialogOpen] = useState(false);
   // What the person already chose on the way here (a care area or one service); the markers are then removed below.
-  const [choice, setChoice] = useState<{ category: string | null; service: string | null }>({ category: null, service: null });
+  const [choice, setChoice] = useState<{ category: string | null; service: string | null; specialty: string | null }>({
+    category: null,
+    service: null,
+    specialty: null
+  });
   const [searchParams, setSearchParams] = useSearchParams();
   const policyQuery = useTelemedicinePolicy();
 
@@ -74,12 +78,13 @@ const ClientTelemedicinePage = () => {
     if (searchParams.get("book") !== "1") {
       return;
     }
-    setChoice({ category: searchParams.get("category"), service: searchParams.get("service") });
+    setChoice({ category: searchParams.get("category"), service: searchParams.get("service"), specialty: searchParams.get("specialty") });
     setDialogOpen(true);
     const rest = new URLSearchParams(searchParams);
     rest.delete("book");
     rest.delete("category");
     rest.delete("service");
+    rest.delete("specialty");
     setSearchParams(rest, { replace: true });
   }, [searchParams, setSearchParams]);
 
@@ -157,9 +162,10 @@ const ClientTelemedicinePage = () => {
       </div>
 
       <TelemedicineRequestDialog
-        key={`${choice.category ?? ""}|${choice.service ?? ""}`}
+        key={`${choice.category ?? ""}|${choice.service ?? ""}|${choice.specialty ?? ""}`}
         categoryKey={choice.category}
         serviceKey={choice.service}
+        specialtyId={choice.specialty}
         open={dialogOpen} onClose={() => setDialogOpen(false)} onCreated={handleCreated} />
     </AppLayout>
   );
