@@ -13,7 +13,13 @@ vi.mock("../api", () => ({
   }
 }));
 
-import { discoverRemoteFacilities, fetchJitsiHealth, reassignProvider } from "../telemedicine";
+import {
+  discoverRemoteFacilities,
+  fetchConsultationPresence,
+  fetchJitsiHealth,
+  reassignProvider,
+  sendSessionHeartbeat
+} from "../telemedicine";
 import { mapTelemedicineHold } from "../../schemas/telemedicine";
 
 describe("telemedicine client", () => {
@@ -151,3 +157,47 @@ describe("remote facility discovery", () => {
     expect(result[0]).toMatchObject({ earliestAvailableAt: null, availableSlotCount: 0 });
   });
 });
+
+describe("call presence", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("asks for all the bookings at once and reads each side's state and times", async () => {
+    mockGet.mockResolvedValueOnce({
+      data: {
+        data: {
+          b1: {
+            session_status: "joined",
+            ended: false,
+            summary: "client_only",
+            client: { state: "in_call", joined_at: "2026-12-11T08:21:00Z", last_seen_at: "2026-12-11T08:30:00Z", left_at: null },
+            provider: { state: "not_joined" }
+          }
+        }
+      }
+    });
+
+    const result = await fetchConsultationPresence(["b1", "b2"]);
+
+    expect(mockGet).toHaveBeenCalledWith("/telemedicine/presence", { params: { booking_ids: "b1,b2" } });
+    expect(result.b1).toEqual({
+      sessionStatus: "joined",
+      ended: false,
+      summary: "client_only",
+      client: { state: "in_call", joinedAt: "2026-12-11T08:21:00Z", lastSeenAt: "2026-12-11T08:30:00Z", leftAt: null },
+      provider: { state: "not_joined", joinedAt: null, lastSeenAt: null, leftAt: null }
+    });
+    expect(result.b2).toBeUndefined();
+  });
+
+  it("asks for nothing when there are no bookings", async () => {
+    expect(await fetchConsultationPresence([])).toEqual({});
+    expect(mockGet).not.toHaveBeenCalled();
+  });
+
+  it("sends the heartbeat to the booking's session", async () => {
+    mockPost.mockResolvedValueOnce({ data: {} });
+    await sendSessionHeartbeat("b1");
+    expect(mockPost).toHaveBeenCalledWith("/telemedicine/bookings/b1/session/heartbeat", {});
+  });
+});
+

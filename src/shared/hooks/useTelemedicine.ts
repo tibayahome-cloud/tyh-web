@@ -8,6 +8,7 @@ import {
   endSession,
   fetchAssignmentQueue,
   fetchAvailableSlots,
+  fetchConsultationPresence,
   fetchJitsiHealth,
   fetchTechnicalIssues,
   fetchTelemedicinePolicy,
@@ -320,5 +321,22 @@ export const useRescheduleSlots = (bookingId: string | null, options?: { enabled
     queryFn: () => fetchRescheduleSlots(bookingId as string, start, end),
     enabled: Boolean(bookingId) && (options?.enabled ?? true),
     staleTime: 30_000
+  });
+};
+
+/**
+ * Who is in each consultation right now, for admins. Refreshed every 10 seconds while the page is open and visible;
+ * paused in a background tab. Ids are sorted so the same set is cached once.
+ */
+export const useConsultationPresence = (bookingIds: string[], options?: { enabled?: boolean }) => {
+  const ids = [...bookingIds].sort();
+  return useQuery({
+    queryKey: ["telemedicine", "presence", ids.join(",")],
+    queryFn: () => fetchConsultationPresence(ids),
+    enabled: (options?.enabled ?? true) && ids.length > 0,
+    refetchInterval: 10_000,
+    refetchIntervalInBackground: false,
+    placeholderData: (previous) => previous,
+    staleTime: 5_000
   });
 };

@@ -13,7 +13,8 @@ const hooks = vi.hoisted(() => ({
   useTechnicalIssues: vi.fn(),
   useTelemedicinePolicy: vi.fn(),
   useBookingList: vi.fn(),
-  useRescheduleSlots: vi.fn()
+  useRescheduleSlots: vi.fn(),
+  useConsultationPresence: vi.fn()
 }));
 
 vi.mock("../../../../../shared/hooks/useTelemedicine", () => ({
@@ -22,7 +23,8 @@ vi.mock("../../../../../shared/hooks/useTelemedicine", () => ({
   useProposeRebookingMutation: hooks.useProposeRebookingMutation,
   useTechnicalIssues: hooks.useTechnicalIssues,
   useTelemedicinePolicy: hooks.useTelemedicinePolicy,
-  useRescheduleSlots: hooks.useRescheduleSlots
+  useRescheduleSlots: hooks.useRescheduleSlots,
+  useConsultationPresence: hooks.useConsultationPresence
 }));
 
 vi.mock("../../../../../shared/hooks/useBookings", () => ({
@@ -112,6 +114,7 @@ beforeEach(() => {
   hooks.useTelemedicinePolicy.mockReturnValue({ data: { defaultTimezone: "Africa/Nairobi" } });
   hooks.useRescheduleSlots.mockReturnValue({ isPending: true, isError: false, data: undefined });
   hooks.useBookingList.mockReturnValue({ data: { bookings: [] }, isLoading: false, isError: false });
+  hooks.useConsultationPresence.mockReturnValue({ data: undefined });
 });
 
 describe("AssignmentQueuePage recovery states", () => {
@@ -442,6 +445,56 @@ describe("consultations view", () => {
     expect(screen.getByText("Upcoming Consult")).toBeInTheDocument();
     expect(screen.queryByText("Active Consult")).not.toBeInTheDocument();
     expect(screen.queryByText("History Consult")).not.toBeInTheDocument();
+  });
+
+  it("shows who is in each active call, and asks for presence only for calls that can still be joined", () => {
+    setUpcomingActiveHistory();
+    hooks.useConsultationPresence.mockReturnValue({
+      data: {
+        "active-1": {
+          sessionStatus: "joined",
+          ended: false,
+          summary: "provider_only",
+          client: { state: "not_joined", joinedAt: null, lastSeenAt: null, leftAt: null },
+          provider: { state: "in_call", joinedAt: "2026-09-10T06:01:00.000Z", lastSeenAt: "2026-09-10T06:05:00.000Z", leftAt: null }
+        }
+      }
+    });
+    renderQueue([]);
+
+    fireEvent.click(screen.getByRole("tab", { name: /^consultations/i }));
+    fireEvent.click(screen.getByRole("tab", { name: "Active 1" }));
+
+    const row = screen.getByText("Active Consult").closest("a") as HTMLElement;
+    expect(within(row).getByText("Only the provider is in the call")).toBeInTheDocument();
+    expect(within(row).getByText(/In the call · joined/)).toBeInTheDocument();
+    expect(within(row).getByText("Not joined yet")).toBeInTheDocument();
+    expect(hooks.useConsultationPresence).toHaveBeenLastCalledWith(["active-1"], { enabled: true });
+
+    fireEvent.click(screen.getByRole("tab", { name: "History 1" }));
+    expect(hooks.useConsultationPresence).toHaveBeenLastCalledWith([], { enabled: true });
+  });
+
+  it("never shows presence on History, even while the last answer is still cached", () => {
+    setUpcomingActiveHistory();
+    const inCall = { state: "in_call", joinedAt: null, lastSeenAt: null, leftAt: null };
+    hooks.useConsultationPresence.mockReturnValue({
+      data: { "history-1": { sessionStatus: "joined", ended: false, summary: "both_in_call", client: inCall, provider: inCall } }
+    });
+    renderQueue([]);
+
+    fireEvent.click(screen.getByRole("tab", { name: /^consultations/i }));
+    fireEvent.click(screen.getByRole("tab", { name: "History 1" }));
+
+    expect(screen.getByText("History Consult")).toBeInTheDocument();
+    expect(screen.queryByText("Both in the call")).not.toBeInTheDocument();
+  });
+
+  it("does not ask for presence while another workspace tab is open", () => {
+    setUpcomingActiveHistory();
+    renderQueue([]);
+
+    expect(hooks.useConsultationPresence).toHaveBeenLastCalledWith(["upcoming-1"], { enabled: false });
   });
 
   it("switches to Active and History via the internal filter", () => {
