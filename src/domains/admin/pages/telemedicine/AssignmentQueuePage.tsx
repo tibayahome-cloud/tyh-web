@@ -13,6 +13,7 @@ import { TimeSlotPicker } from "../../../../shared/components/TimeSlotPicker";
 import {
   useAssignProviderMutation,
   useAssignmentQueue,
+  useConsultationPresence,
   useProposeRebookingMutation,
   useTechnicalIssues,
   useTelemedicinePolicy
@@ -24,6 +25,8 @@ import {
 } from "../../../../shared/utils/telemedicine";
 import { getBookingStatusTheme, getSessionStatusTheme } from "../../../../shared/utils/bookingStatus";
 import { PreferenceSummary } from "../../components/PreferenceSummary";
+import { ConsultationPresence } from "../../components/ConsultationPresence";
+import type { ConsultationPresence as Presence } from "../../../../shared/libs/telemedicine";
 import { useNow } from "../../../../shared/hooks/useNow";
 import { groupAssignmentQueue, requestUrgency, type Urgency } from "../../utils/assignmentQueueGroups";
 import { classifyApiError, type ClassifiedApiError } from "../../../../shared/utils/errors";
@@ -179,7 +182,17 @@ const AssignmentQueueRow = ({ booking, timezone }: { booking: TelemedicineAssign
   </div>
 );
 
-const ConsultationRow = ({ booking, timezone }: { booking: Booking; timezone: string | undefined }) => {
+const ConsultationRow = ({
+  booking,
+  timezone,
+  presence,
+  now
+}: {
+  booking: Booking;
+  timezone: string | undefined;
+  presence?: Presence;
+  now: number;
+}) => {
   const bookingTheme = getBookingStatusTheme(booking.status);
   const sessionTheme = booking.telemedicineSession?.status
     ? getSessionStatusTheme(booking.telemedicineSession.status)
@@ -216,6 +229,7 @@ const ConsultationRow = ({ booking, timezone }: { booking: Booking; timezone: st
           )}
         </div>
       </div>
+      {presence && <ConsultationPresence presence={presence} scheduledAt={booking.scheduledAt} timezone={timezone} now={now} />}
     </Link>
   );
 };
@@ -361,6 +375,11 @@ const AssignmentQueuePage = () => {
 
   const visibleConsultations =
     consultationFilter === "upcoming" ? upcomingConsultations : consultationFilter === "active" ? activeConsultations : consultationHistory;
+  // Who is in each call, for the calls that can still be joined. History does not need it; refreshed every 10 seconds
+  // only while this tab is open and the browser tab is visible.
+  const presenceIds = consultationFilter === "history" ? [] : visibleConsultations.slice(0, 100).map((booking) => booking.id);
+  const presenceQuery = useConsultationPresence(presenceIds, { enabled: activeTab === "consultations" });
+  const presenceNow = useNow(30_000);
 
   const consultationEmptyLabel =
     consultationFilter === "upcoming"
@@ -537,7 +556,13 @@ const AssignmentQueuePage = () => {
           ) : (
             <div className="space-y-2">
               {visibleConsultations.map((booking) => (
-                <ConsultationRow key={booking.id} booking={booking} timezone={policyQuery.data?.defaultTimezone} />
+                <ConsultationRow
+                  key={booking.id}
+                  booking={booking}
+                  timezone={policyQuery.data?.defaultTimezone}
+                  presence={presenceQuery.data?.[booking.id]}
+                  now={presenceNow}
+                />
               ))}
             </div>
           )}

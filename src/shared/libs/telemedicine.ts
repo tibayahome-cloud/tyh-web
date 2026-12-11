@@ -336,3 +336,57 @@ export const leaveSession = async (bookingId: string): Promise<{ sessionId: stri
     status: typeof data.status === "string" ? data.status : ""
   };
 };
+
+/** The call page says it is still connected. Sent every 25 seconds once the join is confirmed; failures are ignored. */
+export const sendSessionHeartbeat = (bookingId: string) =>
+  api.post(`/telemedicine/bookings/${bookingId}/session/heartbeat`, {});
+
+export type ParticipantPresenceState = "in_call" | "left" | "no_signal" | "not_joined";
+export type ConsultationPresenceSummary = "both_in_call" | "provider_only" | "client_only" | "nobody" | "ended";
+
+export type ParticipantPresence = {
+  // A value the page does not know yet stays a string, so a newer server never breaks the page.
+  state: ParticipantPresenceState | string;
+  joinedAt: string | null;
+  lastSeenAt: string | null;
+  leftAt: string | null;
+};
+
+export type ConsultationPresence = {
+  sessionStatus: string;
+  ended: boolean;
+  client: ParticipantPresence;
+  provider: ParticipantPresence;
+  summary: ConsultationPresenceSummary | string;
+};
+
+const presenceText = (value: unknown) => (typeof value === "string" && value ? value : null);
+
+const mapParticipantPresence = (value: unknown): ParticipantPresence => {
+  const raw = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+  return {
+    state: presenceText(raw.state) ?? "not_joined",
+    joinedAt: presenceText(raw.joined_at),
+    lastSeenAt: presenceText(raw.last_seen_at),
+    leftAt: presenceText(raw.left_at)
+  };
+};
+
+/** Who is in each consultation right now, for admins. Bookings without a session, or outside the admin's scope, are absent. */
+export const fetchConsultationPresence = async (bookingIds: string[]): Promise<Record<string, ConsultationPresence>> => {
+  if (bookingIds.length === 0) return {};
+  const response = await api.get("/telemedicine/presence", { params: { booking_ids: bookingIds.join(",") } });
+  const data = (response.data?.data ?? {}) as Record<string, unknown>;
+  const result: Record<string, ConsultationPresence> = {};
+  for (const [bookingId, value] of Object.entries(data)) {
+    const raw = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+    result[bookingId] = {
+      sessionStatus: presenceText(raw.session_status) ?? "",
+      ended: Boolean(raw.ended),
+      client: mapParticipantPresence(raw.client),
+      provider: mapParticipantPresence(raw.provider),
+      summary: presenceText(raw.summary) ?? "nobody"
+    };
+  }
+  return result;
+};

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import TelemedicineCallPanel from "../TelemedicineCallPanel";
 
 const hooks = vi.hoisted(() => ({
+  sendSessionHeartbeat: vi.fn(),
   confirmJoinMutate: vi.fn(),
   endSessionMutateAsync: vi.fn(),
   joinSessionMutateAsync: vi.fn()
@@ -25,6 +26,11 @@ vi.mock("../../hooks/useTelemedicine", () => ({
   useJoinSessionMutation: () => ({
     mutateAsync: hooks.joinSessionMutateAsync
   })
+}));
+
+vi.mock("../../libs/telemedicine", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../libs/telemedicine")>()),
+  sendSessionHeartbeat: hooks.sendSessionHeartbeat
 }));
 
 type JitsiListener = (...args: unknown[]) => void;
@@ -93,6 +99,8 @@ describe("TelemedicineCallPanel", () => {
     });
     FakeJitsiMeetExternalAPI.instances = [];
     hooks.confirmJoinMutate.mockReset();
+    hooks.sendSessionHeartbeat.mockReset();
+    hooks.sendSessionHeartbeat.mockResolvedValue({});
     hooks.endSessionMutateAsync.mockReset();
     hooks.joinSessionMutateAsync.mockReset();
     hooks.joinSessionMutateAsync.mockResolvedValue(joinPayload());
@@ -260,5 +268,63 @@ describe("TelemedicineCallPanel", () => {
     await waitFor(() => expect(FakeJitsiMeetExternalAPI.instances).toHaveLength(1));
     act(() => FakeJitsiMeetExternalAPI.instances[0].emit("videoConferenceJoined"));
     expect(await screen.findByText(/Waiting for the client to join/i)).toBeInTheDocument();
+  });
+
+  describe("presence heartbeat", () => {
+    // The page tells the server it is still in the call every 25 seconds, so admins see who is there. Each timer the
+    // panel starts is captured here and run by hand, so the test does not wait.
+    const captureIntervals = () => {
+      const started: Array<{ fn: () => void; ms: number }> = [];
+      const setSpy = vi.spyOn(window, "setInterval").mockImplementation(((fn: () => void, ms?: number) => {
+        started.push({ fn, ms: ms ?? 0 });
+        return started.length as unknown as number;
+      }) as typeof window.setInterval);
+      const clearSpy = vi.spyOn(window, "clearInterval");
+      return { started, setSpy, clearSpy, beats: () => started.filter((t) => t.ms === 25_000) };
+    };
+
+    it("starts only once the call really connected, then reports every 25 seconds", async () => {
+      const timers = captureIntervals();
+      await renderCall(<TelemedicineCallPanel bookingId="booking-1" onLeave={vi.fn()} />);
+      await waitFor(() => expect(FakeJitsiMeetExternalAPI.instances).toHaveLength(1));
+      expect(timers.beats()).toHaveLength(0);
+
+      act(() => FakeJitsiMeetExternalAPI.instances[0].emit("videoConferenceJoined"));
+      expect(timers.beats()).toHaveLength(1);
+
+      timers.beats()[0].fn();
+      expect(hooks.sendSessionHeartbeat).toHaveBeenCalledWith("booking-1");
+      timers.setSpy.mockRestore();
+      timers.clearSpy.mockRestore();
+    });
+
+    it("stops when the person leaves the call", async () => {
+      const timers = captureIntervals();
+      await renderCall(<TelemedicineCallPanel bookingId="booking-1" onLeave={vi.fn()} />);
+      await waitFor(() => expect(FakeJitsiMeetExternalAPI.instances).toHaveLength(1));
+      act(() => FakeJitsiMeetExternalAPI.instances[0].emit("videoConferenceJoined"));
+      const id = timers.started.findIndex((t) => t.ms === 25_000) + 1;
+
+      act(() => FakeJitsiMeetExternalAPI.instances[0].emit("videoConferenceLeft"));
+
+      expect(timers.clearSpy).toHaveBeenCalledWith(id);
+      timers.setSpy.mockRestore();
+      timers.clearSpy.mockRestore();
+    });
+
+    it("uses the SMS link's heartbeat for a patient without an account, and a failure is ignored", async () => {
+      const timers = captureIntervals();
+      const heartbeat = vi.fn().mockRejectedValue(new Error("offline"));
+      const linkSession = { join: vi.fn().mockResolvedValue(joinPayload()), confirmJoined: vi.fn(), heartbeat, displayName: "Amina" };
+      await renderCall(<TelemedicineCallPanel bookingId="booking-1" onLeave={vi.fn()} linkSession={linkSession} />);
+      await waitFor(() => expect(FakeJitsiMeetExternalAPI.instances).toHaveLength(1));
+      act(() => FakeJitsiMeetExternalAPI.instances[0].emit("videoConferenceJoined"));
+
+      expect(() => timers.beats()[0].fn()).not.toThrow();
+      expect(heartbeat).toHaveBeenCalledOnce();
+      expect(hooks.sendSessionHeartbeat).not.toHaveBeenCalled();
+      timers.setSpy.mockRestore();
+      timers.clearSpy.mockRestore();
+    });
   });
 });

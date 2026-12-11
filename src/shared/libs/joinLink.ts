@@ -50,3 +50,4 @@ export const joinByLink = async (token: string): Promise<TelemedicineSessionJoin
 
 export const confirmJoinedByLink = (token: string) => api.post(`${base(token)}/session/confirm-join`, {});
 export const leaveByLink = (token: string) => api.post(`${base(token)}/session/leave`, {});
+export const heartbeatByLink = (token: string) => api.post(`${base(token)}/session/heartbeat`, {});

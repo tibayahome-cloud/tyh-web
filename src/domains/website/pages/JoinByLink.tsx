@@ -7,7 +7,7 @@ import { Button } from "../../../shared/components/Button";
 import { Skeleton } from "../../../shared/components/Skeleton";
 import { TelemedicineCallPanel, type LinkSession } from "../../../shared/components/TelemedicineCallPanel";
 import { COMPANY_PHONE, COMPANY_PHONE_LOCAL } from "../../../shared/constants/contact";
-import { confirmJoinedByLink, fetchJoinLink, joinByLink, leaveByLink } from "../../../shared/libs/joinLink";
+import { confirmJoinedByLink, fetchJoinLink, heartbeatByLink, joinByLink, leaveByLink } from "../../../shared/libs/joinLink";
 import { formatTelemedicineDateTime } from "../../../shared/utils/telemedicine";
 
 const whenLong = (iso: string, timezone: string) =>
@@ -87,6 +87,7 @@ export const JoinByLink = () => {
     () => ({
       join: () => joinByLink(token),
       confirmJoined: () => void confirmJoinedByLink(token).catch(() => undefined),
+      heartbeat: () => heartbeatByLink(token),
       displayName: data?.patientFirstName || "Patient"
     }),
     [token, data?.patientFirstName]
