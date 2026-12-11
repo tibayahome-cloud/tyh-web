@@ -24,8 +24,11 @@ const PILL: Record<Tone, string> = {
   quiet: "bg-slate-50 text-slate-700 ring-slate-200"
 };
 
-const at = (iso: string | null, timezone: string | undefined) =>
-  iso ? formatTelemedicineDateTime(iso, timezone, TIME) : null;
+// Null for a missing or unreadable time, so a bad value never reads as "joined Not scheduled".
+const at = (iso: string | null, timezone: string | undefined) => {
+  if (!iso || Number.isNaN(new Date(iso).getTime())) return null;
+  return formatTelemedicineDateTime(iso, timezone, TIME);
+};
 
 const minutesSince = (iso: string | null | undefined, now: number) => {
   if (!iso) return null;
@@ -94,7 +97,7 @@ export const ConsultationPresence = ({ presence, scheduledAt, timezone, now }: C
   ];
 
   return (
-    <div className="mt-3 border-t border-slate-100 pt-3" aria-label="Who is in the call">
+    <div className="mt-3 border-t border-slate-100 pt-3" role="group" aria-label="Who is in the call">
       <span
         className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${PILL[summary.tone]}`}
       >

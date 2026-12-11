@@ -475,6 +475,21 @@ describe("consultations view", () => {
     expect(hooks.useConsultationPresence).toHaveBeenLastCalledWith([], { enabled: true });
   });
 
+  it("never shows presence on History, even while the last answer is still cached", () => {
+    setUpcomingActiveHistory();
+    const inCall = { state: "in_call", joinedAt: null, lastSeenAt: null, leftAt: null };
+    hooks.useConsultationPresence.mockReturnValue({
+      data: { "history-1": { sessionStatus: "joined", ended: false, summary: "both_in_call", client: inCall, provider: inCall } }
+    });
+    renderQueue([]);
+
+    fireEvent.click(screen.getByRole("tab", { name: /^consultations/i }));
+    fireEvent.click(screen.getByRole("tab", { name: "History 1" }));
+
+    expect(screen.getByText("History Consult")).toBeInTheDocument();
+    expect(screen.queryByText("Both in the call")).not.toBeInTheDocument();
+  });
+
   it("does not ask for presence while another workspace tab is open", () => {
     setUpcomingActiveHistory();
     renderQueue([]);

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import TelemedicineCallPanel from "../TelemedicineCallPanel";
 
@@ -273,6 +273,12 @@ describe("TelemedicineCallPanel", () => {
   describe("presence heartbeat", () => {
     // The page tells the server it is still in the call every 25 seconds, so admins see who is there. Each timer the
     // panel starts is captured here and run by hand, so the test does not wait.
+    let restoreTimers: Array<() => void> = [];
+    afterEach(() => {
+      restoreTimers.forEach((restore) => restore());
+      restoreTimers = [];
+    });
+
     const captureIntervals = () => {
       const started: Array<{ fn: () => void; ms: number }> = [];
       const setSpy = vi.spyOn(window, "setInterval").mockImplementation(((fn: () => void, ms?: number) => {
@@ -280,7 +286,9 @@ describe("TelemedicineCallPanel", () => {
         return started.length as unknown as number;
       }) as typeof window.setInterval);
       const clearSpy = vi.spyOn(window, "clearInterval");
-      return { started, setSpy, clearSpy, beats: () => started.filter((t) => t.ms === 25_000) };
+      // Restored after each test even when an assertion fails, so no later test runs with fake timers.
+      restoreTimers.push(() => setSpy.mockRestore(), () => clearSpy.mockRestore());
+      return { started, clearSpy, beats: () => started.filter((t) => t.ms === 25_000) };
     };
 
     it("starts only once the call really connected, then reports every 25 seconds", async () => {
@@ -294,8 +302,6 @@ describe("TelemedicineCallPanel", () => {
 
       timers.beats()[0].fn();
       expect(hooks.sendSessionHeartbeat).toHaveBeenCalledWith("booking-1");
-      timers.setSpy.mockRestore();
-      timers.clearSpy.mockRestore();
     });
 
     it("stops when the person leaves the call", async () => {
@@ -308,8 +314,6 @@ describe("TelemedicineCallPanel", () => {
       act(() => FakeJitsiMeetExternalAPI.instances[0].emit("videoConferenceLeft"));
 
       expect(timers.clearSpy).toHaveBeenCalledWith(id);
-      timers.setSpy.mockRestore();
-      timers.clearSpy.mockRestore();
     });
 
     it("uses the SMS link's heartbeat for a patient without an account, and a failure is ignored", async () => {
@@ -323,8 +327,31 @@ describe("TelemedicineCallPanel", () => {
       expect(() => timers.beats()[0].fn()).not.toThrow();
       expect(heartbeat).toHaveBeenCalledOnce();
       expect(hooks.sendSessionHeartbeat).not.toHaveBeenCalled();
-      timers.setSpy.mockRestore();
-      timers.clearSpy.mockRestore();
+    });
+
+    it("stops when the call page closes mid-call", async () => {
+      const timers = captureIntervals();
+      const view = await renderCall(<TelemedicineCallPanel bookingId="booking-1" onLeave={vi.fn()} />);
+      await waitFor(() => expect(FakeJitsiMeetExternalAPI.instances).toHaveLength(1));
+      act(() => FakeJitsiMeetExternalAPI.instances[0].emit("videoConferenceJoined"));
+      const id = timers.started.findIndex((t) => t.ms === 25_000) + 1;
+
+      view.unmount();
+
+      expect(timers.clearSpy).toHaveBeenCalledWith(id);
+    });
+
+    it("never runs two heartbeats when the call reconnects by itself", async () => {
+      const timers = captureIntervals();
+      await renderCall(<TelemedicineCallPanel bookingId="booking-1" onLeave={vi.fn()} />);
+      await waitFor(() => expect(FakeJitsiMeetExternalAPI.instances).toHaveLength(1));
+      act(() => FakeJitsiMeetExternalAPI.instances[0].emit("videoConferenceJoined"));
+      const first = timers.started.findIndex((t) => t.ms === 25_000) + 1;
+
+      act(() => FakeJitsiMeetExternalAPI.instances[0].emit("videoConferenceJoined"));
+
+      expect(timers.clearSpy).toHaveBeenCalledWith(first);
+      expect(timers.beats()).toHaveLength(2);
     });
   });
 });

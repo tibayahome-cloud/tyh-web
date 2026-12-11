@@ -365,7 +365,8 @@ const presenceText = (value: unknown) => (typeof value === "string" && value ? v
 const mapParticipantPresence = (value: unknown): ParticipantPresence => {
   const raw = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
   return {
-    state: presenceText(raw.state) ?? "not_joined",
+    // Missing data is "unknown", never a confident "not joined".
+    state: presenceText(raw.state) ?? "unknown",
     joinedAt: presenceText(raw.joined_at),
     lastSeenAt: presenceText(raw.last_seen_at),
     leftAt: presenceText(raw.left_at)
@@ -385,7 +386,7 @@ export const fetchConsultationPresence = async (bookingIds: string[]): Promise<R
       ended: Boolean(raw.ended),
       client: mapParticipantPresence(raw.client),
       provider: mapParticipantPresence(raw.provider),
-      summary: presenceText(raw.summary) ?? "nobody"
+      summary: presenceText(raw.summary) ?? "unknown"
     };
   }
   return result;

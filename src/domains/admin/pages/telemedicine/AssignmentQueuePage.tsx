@@ -379,6 +379,9 @@ const AssignmentQueuePage = () => {
   // only while this tab is open and the browser tab is visible.
   const presenceIds = consultationFilter === "history" ? [] : visibleConsultations.slice(0, 100).map((booking) => booking.id);
   const presenceQuery = useConsultationPresence(presenceIds, { enabled: activeTab === "consultations" });
+  // History never shows presence: the query keeps its last answer while disabled, and a call that just finished
+  // would otherwise still read "Both in the call" there.
+  const presenceById = consultationFilter === "history" ? undefined : presenceQuery.data;
   const presenceNow = useNow(30_000);
 
   const consultationEmptyLabel =
@@ -560,7 +563,7 @@ const AssignmentQueuePage = () => {
                   key={booking.id}
                   booking={booking}
                   timezone={policyQuery.data?.defaultTimezone}
-                  presence={presenceQuery.data?.[booking.id]}
+                  presence={presenceById?.[booking.id]}
                   now={presenceNow}
                 />
               ))}

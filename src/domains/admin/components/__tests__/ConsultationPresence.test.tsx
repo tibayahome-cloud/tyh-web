@@ -80,4 +80,10 @@ describe("ConsultationPresence", () => {
     show(presence("something_new", side("ringing"), side("in_call")));
     expect(screen.getAllByText("Unknown")).toHaveLength(2);
   });
+
+  it("leaves out a time it cannot read instead of printing a placeholder", () => {
+    show(presence("client_only", side("in_call", { joinedAt: "not a time" }), side("not_joined")));
+    expect(screen.getByText("In the call")).toBeInTheDocument();
+    expect(screen.queryByText(/Not scheduled/)).not.toBeInTheDocument();
+  });
 });
