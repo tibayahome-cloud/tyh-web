@@ -79,6 +79,11 @@ describe("ConsultationPresence", () => {
     expect(screen.getByText("Slot ended 3 days ago · nobody in the call")).toBeInTheDocument();
   });
 
+  it("says just now at the moment the slot ends", () => {
+    show(presence("nobody", side("not_joined"), side("not_joined")), at(30));
+    expect(screen.getByText("Slot ended just now · nobody in the call")).toBeInTheDocument();
+  });
+
   it("says the call ended", () => {
     show(presence("ended", side("left"), side("left"), true), at(70));
     expect(screen.getByText("Call ended")).toBeInTheDocument();

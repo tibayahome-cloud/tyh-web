@@ -62,6 +62,7 @@ const sideLine = (
 
 // "7 min ago", "3 h ago", "2 days ago": a count of minutes stops meaning anything past an hour.
 export const ago = (minutes: number) => {
+  if (minutes < 1) return "just now";
   if (minutes < 60) return `${minutes} min ago`;
   if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
   const days = Math.floor(minutes / (24 * 60));
@@ -99,7 +100,7 @@ const summaryOf = (
 type ConsultationPresenceProps = {
   presence: Presence;
   scheduledAt: string | null | undefined;
-  // The booked length; the slot is taken as 30 minutes when the booking does not say.
+  // The booked length; taken as 60 minutes when the booking does not say, as the server does.
   durationMinutes?: number | null;
   timezone: string | undefined;
   now: number;
@@ -108,7 +109,7 @@ type ConsultationPresenceProps = {
 export const ConsultationPresence = ({ presence, scheduledAt, durationMinutes, timezone, now }: ConsultationPresenceProps) => {
   const sinceStart = minutesSince(scheduledAt, now);
   const late = sinceStart !== null && sinceStart * 60_000 >= LATE_AFTER_MS && !presence.ended;
-  const sinceEnd = sinceStart === null ? null : sinceStart - (durationMinutes && durationMinutes > 0 ? durationMinutes : 30);
+  const sinceEnd = sinceStart === null ? null : sinceStart - (durationMinutes && durationMinutes > 0 ? durationMinutes : 60);
   const summary = summaryOf(presence, sinceStart, sinceEnd);
   const sides: Array<{ label: string; side: ParticipantPresence }> = [
     { label: "Client", side: presence.client },
