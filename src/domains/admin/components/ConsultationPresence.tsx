@@ -104,7 +104,7 @@ export const ConsultationPresence = ({ presence, scheduledAt, timezone, now }: C
         <span aria-hidden="true" className={`h-2 w-2 rounded-full ${DOT[summary.tone]}`} />
         {summary.text}
       </span>
-      <dl className="mt-2 grid gap-1 text-sm sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-3">
+      <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
         {sides.map(({ label, side }) => {
           const line = sideLine(side, late, timezone);
           return (
