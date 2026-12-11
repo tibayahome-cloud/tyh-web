@@ -31,6 +31,12 @@ export type TelemedicineCatalogService = {
   basePriceCents: number;
   currency: string;
   defaultEstimateMinutes: number;
+  /** From the public list only: the cheapest price a clinic charges, and that offering's length. Each facility sets its
+   * own price over the catalogue one, so this, not basePriceCents, is what a visitor can actually pay. Null when no
+   * clinic offers it or the API is older. */
+  fromPriceCents?: number | null;
+  fromCurrency?: string | null;
+  fromEstimateMinutes?: number | null;
   isEmergencyCapable: boolean;
   status: string;
   tags: string[];
@@ -107,6 +113,9 @@ export const mapTelemedicineCatalogService = (value: unknown): TelemedicineCatal
     basePriceCents: Number(raw.base_price_cents ?? 0),
     currency: String(raw.currency ?? "KES"),
     defaultEstimateMinutes: Number(raw.default_estimate_minutes ?? 0),
+    fromPriceCents: typeof raw.from_price_cents === "number" ? raw.from_price_cents : null,
+    fromCurrency: typeof raw.from_currency === "string" ? raw.from_currency : null,
+    fromEstimateMinutes: typeof raw.from_estimate_minutes === "number" ? raw.from_estimate_minutes : null,
     isEmergencyCapable: Boolean(raw.is_emergency_capable),
     status: String(raw.status ?? "active"),
     tags: Array.isArray(raw.tags) ? raw.tags.map(String) : [],
