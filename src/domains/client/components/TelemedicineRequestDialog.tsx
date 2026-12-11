@@ -25,7 +25,6 @@ import { ProviderPreferenceFields } from "./ProviderPreferenceFields";
 import { BookingAccountStep } from "./BookingAccountStep";
 import { useFastestFacility } from "../../../shared/hooks/useFastestFacility";
 import { MpesaPaymentInstructions } from "../../../shared/components/MpesaPaymentInstructions";
-import { RemoteCareRegionNotice } from "../../../shared/components/RemoteCareRegionNotice";
 import { ApiErrorBanner } from "../../../shared/components/ApiErrorBanner";
 import { useAuth } from "../../../shared/hooks/useAuth";
 import { useToast } from "../../../shared/components/ToastProvider";
@@ -721,9 +720,6 @@ export const TelemedicineRequestDialog = ({
       ? TM_STEPS_WITH_DETAILS
       : TM_STEPS;
   const stepperCurrent = !startedSignedOut && step === TM_STEP_INDEX.confirm ? 3 : step;
-  // A person who is signed in but whose number gives no country is told so. Someone who has not signed in is simply
-  // shown Kenya's consultations: their country is read from the number they give at the details step.
-  const countryUnknown = isSignedIn && !user?.countryCode;
   // Room for three cards across on the page; the popup is narrower and keeps two.
   const serviceGridClass = layout === "page" ? "sm:grid-cols-2 lg:grid-cols-3" : "sm:grid-cols-2";
 
@@ -751,7 +747,6 @@ export const TelemedicineRequestDialog = ({
 
         {step === TM_STEP_INDEX.service && (
           <div className="space-y-4">
-            {countryUnknown && <RemoteCareRegionNotice actionLabel="Close" onAction={handleClose} />}
             {serviceId && servicesQuery.isLoading && <Loading />}
             {!serviceId && catalogLoading && <CatalogSkeleton gridClass={serviceGridClass} />}
             {!serviceId && catalogError && (
@@ -920,9 +915,15 @@ export const TelemedicineRequestDialog = ({
                                             )}
                                             <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
                                               <span className="text-sm font-medium text-tiba-blue">
-                                                From {formatCurrency(service.basePriceCents, service.currency)}
+                                                From{" "}
+                                                {formatCurrency(
+                                                  service.fromPriceCents ?? service.basePriceCents,
+                                                  service.fromCurrency ?? service.currency
+                                                )}
                                               </span>
-                                              <span className="text-xs text-slate-500">{service.defaultEstimateMinutes} min</span>
+                                              <span className="text-xs text-slate-500">
+                                                {service.fromEstimateMinutes ?? service.defaultEstimateMinutes} min
+                                              </span>
                                             </span>
                                             {service.tags.length > 0 && (
                                               <span className="mt-2 flex flex-wrap gap-1">
@@ -957,10 +958,8 @@ export const TelemedicineRequestDialog = ({
 
         {step === TM_STEP_INDEX.facility && (
           <div className="space-y-3">
-            {isPage && !countryUnknown && <PageStepHeading>Choose a clinic</PageStepHeading>}
-            {countryUnknown ? (
-              <RemoteCareRegionNotice actionLabel="Close" onAction={handleClose} />
-            ) : (
+            {/* Being signed in is never an obstacle: a person whose country is unknown sees Kenya's clinics, as a visitor does. */}
+            {isPage && <PageStepHeading>Choose a clinic</PageStepHeading>}
               <>
                 {facilitiesQuery.isLoading && <Loading />}
                 {!facilitiesQuery.isLoading && (facilitiesQuery.data ?? []).length === 0 && (
@@ -1032,7 +1031,6 @@ export const TelemedicineRequestDialog = ({
                   ))}
                 </div>
               </>
-            )}
             <div className="flex justify-start">
               <Button type="button" variant="secondary" onClick={() => setStep(TM_STEP_INDEX.service)}>
                 Back
