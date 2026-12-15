@@ -65,6 +65,12 @@ type TelemedicineRequestDialogProps = {
   serviceKey?: string | null;
   /** Open the list on this one specialty (a specialty id), with a way back to everything. Ignored if the id is unknown. */
   specialtyId?: string | null;
+  /**
+   * With `serviceKey`: book that service with this facility (a facility id), as from the facility's own page. The clinic
+   * list then shows only this facility, with "See other clinics" to choose freely. Ignored if the facility does not offer
+   * the service, which leaves the full list.
+   */
+  facilityId?: string | null;
   onCreated?: (bookingId: string) => void;
   /**
    * "dialog" (the default) shows the booking in a popup over the screen it was opened from, which suits a client who is
@@ -210,6 +216,17 @@ const CatalogSkeleton = ({ gridClass }: { gridClass: string }) => (
   </div>
 );
 
+/** From a facility's own page the booking starts at that facility; this lets the patient choose any clinic instead. */
+const SeeOtherClinics = ({ onClick, inline = false }: { onClick: () => void; inline?: boolean }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className={`${inline ? "inline-flex items-center " : ""}min-h-11 font-semibold text-tiba-blue underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tiba-blue`}
+  >
+    See other clinics
+  </button>
+);
+
 export const TelemedicineRequestDialog = ({
   open,
   onClose,
@@ -217,6 +234,7 @@ export const TelemedicineRequestDialog = ({
   categoryKey,
   serviceKey,
   specialtyId,
+  facilityId,
   onCreated,
   layout = "dialog"
 }: TelemedicineRequestDialogProps) => {
@@ -245,6 +263,10 @@ export const TelemedicineRequestDialog = ({
   // start of the earliest appointment it reported. Choosing a facility by hand clears it.
   const [fastestPick, setFastestPick] = useState<{ facilityId: string; startAt: string } | null>(null);
   const [noFastestFound, setNoFastestFound] = useState(false);
+  // The facility the patient came from (its own page or QR code). Kept until they choose "See other clinics".
+  const [pinnedFacilityId, setPinnedFacilityId] = useState<string | null>(facilityId ?? null);
+  const [pinApplied, setPinApplied] = useState(false);
+  const [pinUnavailable, setPinUnavailable] = useState(false);
   const fastestFacility = useFastestFacility();
   const [holdId, setHoldId] = useState<string | null>(null);
   const [phone, setPhone] = useState(user?.phone ?? "");
@@ -339,6 +361,30 @@ export const TelemedicineRequestDialog = ({
   const facilitiesQuery = useRemoteFacilities(selectedServiceId, user?.countryCode ?? undefined, {
     enabled: open && step === TM_STEP_INDEX.facility && Boolean(selectedServiceId)
   });
+  // Coming from a facility's page: once its clinics have loaded, choose that facility and go on to its times, once. If it
+  // does not offer this consultation (any more), drop the pin and say so above the full list.
+  useEffect(() => {
+    if (!pinnedFacilityId || pinApplied || step !== TM_STEP_INDEX.facility || !facilitiesQuery.isSuccess) return;
+    setPinApplied(true);
+    const match = (facilitiesQuery.data ?? []).find((facility) => facility.id === pinnedFacilityId);
+    if (!match) {
+      setPinnedFacilityId(null);
+      setPinUnavailable(true);
+      return;
+    }
+    setSelectedFacility(match);
+    setStep(TM_STEP_INDEX.slot);
+  }, [pinnedFacilityId, pinApplied, step, facilitiesQuery.isSuccess, facilitiesQuery.data]);
+  const pinnedFacility = pinnedFacilityId
+    ? (facilitiesQuery.data ?? []).find((facility) => facility.id === pinnedFacilityId) ?? null
+    : null;
+  const listedFacilities = pinnedFacility ? [pinnedFacility] : facilitiesQuery.data ?? [];
+  const seeOtherClinics = () => {
+    setPinnedFacilityId(null);
+    setSelectedFacility(null);
+    setSelectedDate(null);
+    setStep(TM_STEP_INDEX.facility);
+  };
   // The facility's own zone decides which calendar the client is picking from. The policy
   // default is a fallback for a facility the API sent no timezone for -- it is one value for
   // the whole platform, so it is only correct while every facility shares it.
@@ -585,6 +631,8 @@ export const TelemedicineRequestDialog = ({
     setCatalogSearch("");
     setCatalogCategoryFilter("all");
     setCatalogSpecialtyFilter(null);
+    setPinnedFacilityId(null);
+    setPinUnavailable(false);
     onClose();
   };
 
@@ -967,7 +1015,12 @@ export const TelemedicineRequestDialog = ({
                     No facilities currently offer this service remotely in your country.
                   </p>
                 )}
-                {(facilitiesQuery.data ?? []).length > 0 && (
+                {pinUnavailable && (
+                  <p className="text-sm text-slate-700" role="status">
+                    The clinic you came from does not offer this consultation by video right now. These clinics do.
+                  </p>
+                )}
+                {!pinnedFacility && (facilitiesQuery.data ?? []).length > 0 && (
                   <section
                     className="rounded-2xl border border-tiba-blue/30 bg-tiba-blue/5 p-4"
                     aria-labelledby="fastest-available-heading"
@@ -1000,7 +1053,7 @@ export const TelemedicineRequestDialog = ({
                     )}
                   </section>
                 )}
-                {(facilitiesQuery.data ?? []).length > 0 && (
+                {!pinnedFacility && (facilitiesQuery.data ?? []).length > 0 && (
                   <div className="pt-1">
                     <p className="text-sm font-medium text-slate-600">Facilities offering this consultation</p>
                     <p className="mt-1 text-xs text-slate-500">
@@ -1009,7 +1062,7 @@ export const TelemedicineRequestDialog = ({
                   </div>
                 )}
                 <div className="space-y-2">
-                  {(facilitiesQuery.data ?? []).map((facility) => (
+                  {listedFacilities.map((facility) => (
                     <button
                       key={facility.id}
                       type="button"
@@ -1030,6 +1083,9 @@ export const TelemedicineRequestDialog = ({
                     </button>
                   ))}
                 </div>
+                {pinnedFacility && (
+                  <SeeOtherClinics onClick={seeOtherClinics} />
+                )}
               </>
             <div className="flex justify-start">
               <Button type="button" variant="secondary" onClick={() => setStep(TM_STEP_INDEX.service)}>
@@ -1042,6 +1098,12 @@ export const TelemedicineRequestDialog = ({
         {step === TM_STEP_INDEX.slot && selectedFacility && (
           <div className="space-y-3">
             {isPage && <PageStepHeading>Pick a time</PageStepHeading>}
+            {pinnedFacility && pinnedFacility.id === selectedFacility.id && (
+              <p className="text-sm text-slate-700">
+                Booking with <span className="font-semibold text-slate-900">{selectedFacility.name}</span>.{" "}
+                <SeeOtherClinics onClick={seeOtherClinics} inline />
+              </p>
+            )}
             {/* Asked here, before a time is chosen and so before the ten-minute hold starts: nothing optional is ever
                 left to do on the pay screen while the reserved time runs down. Collapsed unless the person opens it. */}
             <ProviderPreferenceFields value={preference} onChange={(next) => setPreference(next)} />

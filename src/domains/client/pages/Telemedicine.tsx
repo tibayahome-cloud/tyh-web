@@ -63,10 +63,16 @@ const ClientTelemedicinePage = () => {
   const { user } = useAuth();
   const [dialogOpen, setDialogOpen] = useState(false);
   // What the person already chose on the way here (a care area or one service); the markers are then removed below.
-  const [choice, setChoice] = useState<{ category: string | null; service: string | null; specialty: string | null }>({
+  const [choice, setChoice] = useState<{
+    category: string | null;
+    service: string | null;
+    specialty: string | null;
+    facility: string | null;
+  }>({
     category: null,
     service: null,
-    specialty: null
+    specialty: null,
+    facility: null
   });
   const [searchParams, setSearchParams] = useSearchParams();
   const policyQuery = useTelemedicinePolicy();
@@ -78,13 +84,19 @@ const ClientTelemedicinePage = () => {
     if (searchParams.get("book") !== "1") {
       return;
     }
-    setChoice({ category: searchParams.get("category"), service: searchParams.get("service"), specialty: searchParams.get("specialty") });
+    setChoice({
+      category: searchParams.get("category"),
+      service: searchParams.get("service"),
+      specialty: searchParams.get("specialty"),
+      facility: searchParams.get("facility")
+    });
     setDialogOpen(true);
     const rest = new URLSearchParams(searchParams);
     rest.delete("book");
     rest.delete("category");
     rest.delete("service");
     rest.delete("specialty");
+    rest.delete("facility");
     setSearchParams(rest, { replace: true });
   }, [searchParams, setSearchParams]);
 
@@ -162,10 +174,11 @@ const ClientTelemedicinePage = () => {
       </div>
 
       <TelemedicineRequestDialog
-        key={`${choice.category ?? ""}|${choice.service ?? ""}|${choice.specialty ?? ""}`}
+        key={`${choice.category ?? ""}|${choice.service ?? ""}|${choice.specialty ?? ""}|${choice.facility ?? ""}`}
         categoryKey={choice.category}
         serviceKey={choice.service}
         specialtyId={choice.specialty}
+        facilityId={choice.facility}
         open={dialogOpen} onClose={() => setDialogOpen(false)} onCreated={handleCreated} />
     </AppLayout>
   );

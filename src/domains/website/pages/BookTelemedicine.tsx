@@ -22,6 +22,7 @@ export const BookTelemedicine = () => {
         categoryKey={searchParams.get("category")}
         serviceKey={searchParams.get("service")}
         specialtyId={searchParams.get("specialty")}
+        facilityId={searchParams.get("facility")}
         onClose={() => navigate("/")}
         onCreated={(bookingId) => navigate(`/app/bookings/${bookingId}`)}
       />
