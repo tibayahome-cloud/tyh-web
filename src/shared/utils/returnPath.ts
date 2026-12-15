@@ -69,14 +69,18 @@ export const withReturnPath = (target: string, next: string | null | undefined):
  * "mental-health") to open the list filtered to it, or one service (`service`, a catalogue key such as
  * "prescription-review") to open straight at choosing a clinic. An unknown key opens the full list.
  */
-/** A care area (category key), one service (service key) or one specialty (specialty id). */
-export type TelemedicineChoice = { category?: string; service?: string; specialty?: string };
+/**
+ * A care area (category key), one service (service key) or one specialty (specialty id). With a service, `facility` (a
+ * facility id) books it with that facility, as from the facility's own page; the patient can still choose another clinic.
+ */
+export type TelemedicineChoice = { category?: string; service?: string; specialty?: string; facility?: string };
 
 export const telemedicineBookingPath = (inApp: boolean, choice: TelemedicineChoice = {}): string => {
   const query = new URLSearchParams(inApp ? { book: "1" } : {});
   if (choice.category) query.set("category", choice.category);
   if (choice.service) query.set("service", choice.service);
   if (choice.specialty) query.set("specialty", choice.specialty);
+  if (choice.facility) query.set("facility", choice.facility);
   const base = inApp ? "/app/telemedicine" : PUBLIC_TELEMEDICINE_BOOKING_PATH;
   const text = query.toString();
   return text ? `${base}?${text}` : base;
