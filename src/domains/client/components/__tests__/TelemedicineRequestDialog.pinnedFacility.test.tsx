@@ -64,6 +64,11 @@ const SERVICES = [
     id: "svc-gp", subcategoryId: "sub-gp", key: "first-medical-consultation", name: "First Video Doctor Consultation",
     description: null, basePriceCents: 100000, currency: "KES", defaultEstimateMinutes: 30, isEmergencyCapable: false,
     status: "active", tags: []
+  },
+  {
+    id: "svc-follow", subcategoryId: "sub-gp", key: "follow-up", name: "Follow-up Consultation",
+    description: null, basePriceCents: 60000, currency: "KES", defaultEstimateMinutes: 20, isEmergencyCapable: false,
+    status: "active", tags: []
   }
 ];
 
@@ -124,6 +129,17 @@ describe("TelemedicineRequestDialog opened from a facility's page", () => {
     expect(screen.queryByText("Sample Clinic A")).not.toBeInTheDocument();
     expect(screen.queryByText("Fastest available")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "See other clinics" })).toBeInTheDocument();
+  });
+
+  it("drops the note once the patient chooses another consultation", async () => {
+    renderDialog("fac-gone");
+    await screen.findByText(/does not offer this consultation/, undefined, { timeout: 5000 });
+
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(await screen.findByText("Follow-up Consultation"));
+
+    await screen.findByText("Sample Clinic A");
+    expect(screen.queryByText(/does not offer this consultation/)).not.toBeInTheDocument();
   });
 
   it("shows every clinic, with a note, when that facility does not offer the consultation", async () => {

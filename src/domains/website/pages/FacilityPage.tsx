@@ -13,8 +13,11 @@ import {
 } from "../../../shared/libs/facilityPage";
 import { PUBLIC_TELEMEDICINE_BOOKING_PATH, telemedicineBookingPath } from "../../../shared/utils/returnPath";
 
-const money = (cents: number, currency: string) =>
-  `${currency} ${(cents / 100).toLocaleString("en-KE", { maximumFractionDigits: cents % 100 === 0 ? 0 : 2 })}`;
+// Whole shillings without decimals ("KES 500"); otherwise always two ("KES 123.50").
+const money = (cents: number, currency: string) => {
+  const digits = cents % 100 === 0 ? 0 : 2;
+  return `${currency} ${(cents / 100).toLocaleString("en-KE", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+};
 
 const focusRing =
   "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tiba-blue";
@@ -131,7 +134,8 @@ export const FacilityPage = () => {
   return (
     <section className="container mx-auto max-w-3xl space-y-8 px-4 pb-16 pt-4 sm:pt-8 md:px-6">
       {query.isLoading && slug && (
-        <div className="space-y-4" aria-busy="true" aria-label="Loading the clinic">
+        <div className="space-y-4" role="status" aria-busy="true">
+          <h1 className="sr-only">Loading the clinic</h1>
           <Skeleton height={24} width="40%" />
           <Skeleton height={44} width="70%" />
           <Skeleton height={180} />
@@ -153,7 +157,12 @@ export const FacilityPage = () => {
         </div>
       )}
 
-      {query.isError && !missing && <WidgetError what="this clinic's page" onRetry={() => void query.refetch()} />}
+      {query.isError && !missing && (
+        <>
+          <h1 className="sr-only">Clinic page</h1>
+          <WidgetError what="this clinic's page" onRetry={() => void query.refetch()} />
+        </>
+      )}
 
       {query.data && <Loaded page={query.data} />}
     </section>

@@ -375,6 +375,11 @@ export const TelemedicineRequestDialog = ({
     setSelectedFacility(match);
     setStep(TM_STEP_INDEX.slot);
   }, [pinnedFacilityId, pinApplied, step, facilitiesQuery.isSuccess, facilitiesQuery.data]);
+  // The "clinic you came from does not offer this" note is about the first consultation only: choosing another one clears it.
+  useEffect(() => {
+    if (pinApplied) setPinUnavailable(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedServiceId]);
   const pinnedFacility = pinnedFacilityId
     ? (facilitiesQuery.data ?? []).find((facility) => facility.id === pinnedFacilityId) ?? null
     : null;
@@ -1015,7 +1020,7 @@ export const TelemedicineRequestDialog = ({
                     No facilities currently offer this service remotely in your country.
                   </p>
                 )}
-                {pinUnavailable && (
+                {pinUnavailable && (facilitiesQuery.data ?? []).length > 0 && (
                   <p className="text-sm text-slate-700" role="status">
                     The clinic you came from does not offer this consultation by video right now. These clinics do.
                   </p>

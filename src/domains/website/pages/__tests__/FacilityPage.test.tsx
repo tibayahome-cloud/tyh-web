@@ -64,6 +64,15 @@ describe("FacilityPage", () => {
     );
   });
 
+  it("shows odd cents with two decimals", async () => {
+    fetchMock.mockResolvedValue(
+      mapFacilityPage({ ...PAGE, video_services: [{ ...PAGE.video_services[0], price_cents: 12350 }], home_services: [] })
+    );
+    show();
+
+    expect(await screen.findByText("KES 123.50")).toBeInTheDocument();
+  });
+
   it("lists home visits with prices but no booking yet", async () => {
     fetchMock.mockResolvedValue(mapFacilityPage(PAGE));
     show();
