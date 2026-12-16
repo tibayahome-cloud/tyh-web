@@ -11,6 +11,9 @@ const lib = vi.hoisted(() => ({
 }));
 vi.mock("../../../../../shared/libs/facilityPage", () => lib);
 
+const native = vi.hoisted(() => ({ value: false }));
+vi.mock("../../../../../shared/libs/capacitor", () => ({ isNativePlatform: () => native.value }));
+
 const qr = vi.hoisted(() => ({ toDataURL: vi.fn(), toString: vi.fn() }));
 vi.mock("qrcode", () => ({ default: qr }));
 
@@ -36,6 +39,7 @@ const show = (props: Partial<{ isSuperAdmin: boolean }> = {}) =>
 describe("FacilityShareCard", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    native.value = false;
     qr.toDataURL.mockResolvedValue("data:image/png;base64,AAAA");
     qr.toString.mockResolvedValue("<svg></svg>");
   });
@@ -63,6 +67,7 @@ describe("FacilityShareCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("https://tibayahome.com/f/pwani-family-clinic"));
     expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
+    expect(screen.getByText("Link copied")).toBeInTheDocument();
   });
 
   it("downloads the QR code as an SVG file", async () => {
@@ -77,14 +82,32 @@ describe("FacilityShareCard", () => {
     expect(createObjectURL).toHaveBeenCalled();
   });
 
-  it("tells a facility admin the page is not ready while facility pages are off, with no link or code", async () => {
+  it("shows a facility admin nothing while facility pages are off", async () => {
     lib.fetchFacilityPublicLink.mockResolvedValue({ ...LINK, pagesEnabled: false });
+    const { container } = show();
+
+    await waitFor(() => expect(lib.fetchFacilityPublicLink).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(container).toBeEmptyDOMElement();
+    expect(qr.toDataURL).not.toHaveBeenCalled();
+  });
+
+  it("never shows the switch to a facility admin, even while pages are on", async () => {
+    lib.fetchFacilityPublicLink.mockResolvedValue(LINK);
     show();
 
-    expect(await screen.findByText(/will be ready once Tiba Ya Home switches facility pages on/)).toBeInTheDocument();
-    expect(screen.queryByLabelText("Your page")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Turn on" })).not.toBeInTheDocument();
-    expect(qr.toDataURL).not.toHaveBeenCalled();
+    await screen.findByLabelText("Your page");
+    expect(screen.queryByRole("button", { name: /Turn (on|off)/ })).not.toBeInTheDocument();
+  });
+
+  it("inside the Android app, shares the public site's address and leaves downloads to a computer", async () => {
+    native.value = true;
+    lib.fetchFacilityPublicLink.mockResolvedValue(LINK);
+    show();
+
+    await screen.findByLabelText("Your page");
+    expect(screen.getByText("To print the QR code, download it on a computer.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "PNG" })).not.toBeInTheDocument();
   });
 
   it("says a facility that is not approved has no page yet", async () => {

@@ -8,6 +8,7 @@ import { Card } from "../../../../shared/components/Card";
 import { ConfirmDialog } from "../../../../shared/components/ConfirmDialog";
 import { Skeleton } from "../../../../shared/components/Skeleton";
 import { WidgetError } from "../../../../shared/components/WidgetError";
+import { isNativePlatform } from "../../../../shared/libs/capacitor";
 import {
   fetchFacilityPublicLink,
   publicSiteOrigin,
@@ -22,7 +23,8 @@ type FacilityShareCardProps = {
   isSuperAdmin?: boolean;
 };
 
-const QR_OPTIONS = { errorCorrectionLevel: "M" as const, margin: 2, color: { dark: "#000000", light: "#ffffff" } };
+// Print-ready: the standard four-module quiet zone, and error correction that survives a smudged or folded poster.
+const QR_OPTIONS = { errorCorrectionLevel: "Q" as const, margin: 4, color: { dark: "#000000", light: "#ffffff" } };
 
 const download = (href: string, filename: string) => {
   const anchor = document.createElement("a");
@@ -32,6 +34,8 @@ const download = (href: string, filename: string) => {
   anchor.click();
   anchor.remove();
 };
+
+const tallSmall = "min-h-11";
 
 const actionClass =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border-2 border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:border-tiba-blue hover:text-tiba-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tiba-blue";
@@ -82,7 +86,8 @@ const ShareTools = ({ link, facilityName }: { link: FacilityPublicLink; facility
       const svg = await QRCode.toString(qrUrl, { ...QR_OPTIONS, type: "svg" });
       const href = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
       download(href, `${fileBase}.svg`);
-      URL.revokeObjectURL(href);
+      // Released a little later: revoking at once can cancel the download in some browsers.
+      window.setTimeout(() => URL.revokeObjectURL(href), 1000);
     } catch {
       setProblem("The SVG file could not be made. Try the PNG instead.");
     }
@@ -104,8 +109,11 @@ const ShareTools = ({ link, facilityName }: { link: FacilityPublicLink; facility
               className="min-h-11 w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900"
             />
             <Button type="button" variant="primary" onClick={() => void copy()} icon={<Copy className="h-4 w-4" aria-hidden="true" />}>
-              <span aria-live="polite">{copied ? "Copied" : "Copy link"}</span>
+              {copied ? "Copied" : "Copy link"}
             </Button>
+            <span className="sr-only" aria-live="polite">
+              {copied ? "Link copied" : ""}
+            </span>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -143,28 +151,35 @@ const ShareTools = ({ link, facilityName }: { link: FacilityPublicLink; facility
           <Skeleton height={176} width={176} />
         )}
         <figcaption className="sr-only">QR code for {qrUrl}</figcaption>
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!pngDataUrl}
-            onClick={() => pngDataUrl && download(pngDataUrl, `${fileBase}.png`)}
-            icon={<Download className="h-4 w-4" aria-hidden="true" />}
-          >
-            PNG
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={qrFailed}
-            onClick={() => void downloadSvg()}
-            icon={<Download className="h-4 w-4" aria-hidden="true" />}
-          >
-            SVG
-          </Button>
-        </div>
+        {isNativePlatform() ? (
+          // The app cannot save files from a page, so the download is left to the website.
+          <p className="w-44 text-center text-sm text-slate-600">To print the QR code, download it on a computer.</p>
+        ) : (
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className={tallSmall}
+              disabled={!pngDataUrl}
+              onClick={() => pngDataUrl && download(pngDataUrl, `${fileBase}.png`)}
+              icon={<Download className="h-4 w-4" aria-hidden="true" />}
+            >
+              PNG
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className={tallSmall}
+              disabled={qrFailed}
+              onClick={() => void downloadSvg()}
+              icon={<Download className="h-4 w-4" aria-hidden="true" />}
+            >
+              SVG
+            </Button>
+          </div>
+        )}
       </figure>
     </div>
   );
@@ -191,19 +206,24 @@ export const FacilityShareCard = ({ facilityId, facilityName, isSuperAdmin = fal
 
   const link = linkQuery.data;
 
+  // A facility admin only sees the card once there is something to share: while facility pages are off (or the link is
+  // still loading) it would push the facility's live status down with nothing to act on. Super admins always see it,
+  // because the switch lives here.
+  if (!isSuperAdmin && (!link || !link.pagesEnabled)) {
+    return linkQuery.isError ? <WidgetError what="your page link" onRetry={() => void linkQuery.refetch()} /> : null;
+  }
+
   return (
     <Card
       title="Share your page"
       description="Patients who open this link or scan this code land on your page and book a video consultation with you."
     >
-      {linkQuery.isLoading && <Skeleton height={176} />}
+      {linkQuery.isLoading && <Skeleton height={120} />}
       {linkQuery.isError && <WidgetError what="your page link" onRetry={() => void linkQuery.refetch()} />}
 
       {link && !link.pagesEnabled && (
         <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-700">
-          {isSuperAdmin
-            ? "Facility pages are switched off, so no facility's page, link or QR code works yet."
-            : "Your page, link and QR code will be ready once Tiba Ya Home switches facility pages on."}
+          Facility pages are switched off, so no facility&apos;s page, link or QR code works yet.
         </p>
       )}
       {link && link.pagesEnabled && !link.listed && (
@@ -218,7 +238,7 @@ export const FacilityShareCard = ({ facilityId, facilityName, isSuperAdmin = fal
           <p className="text-sm text-slate-700">
             Facility pages for every facility: <span className="font-semibold">{link.pagesEnabled ? "on" : "off"}</span>
           </p>
-          <Button type="button" variant="outline" size="sm" onClick={() => setConfirming(!link.pagesEnabled)}>
+          <Button type="button" variant="outline" size="sm" className={tallSmall} onClick={() => setConfirming(!link.pagesEnabled)}>
             {link.pagesEnabled ? "Turn off" : "Turn on"}
           </Button>
         </div>

@@ -1,4 +1,5 @@
 import api from "./api";
+import { isNativePlatform } from "./capacitor";
 
 /**
  * A facility's public page: what a patient sees after scanning the facility's QR code or opening its link. Public facts
@@ -119,11 +120,14 @@ export const setFacilityPagesEnabled = async (enabled: boolean): Promise<boolean
   return ((response.data as { data?: { enabled?: unknown } } | undefined)?.data?.enabled ?? false) === true;
 };
 
+export const PUBLIC_SITE_ORIGIN = "https://tibayahome.com";
+
 /**
- * The public site's address for links people share. In the browser that is the site itself; inside the Android app the
- * page address is the app's own, so the public site is used instead.
+ * The public site's address for links people share. In the browser that is the site itself. Inside the Android app the
+ * page address is the app's own (https://localhost), which means nothing to anyone else, so the public site is used.
  */
 export const publicSiteOrigin = () => {
+  if (isNativePlatform()) return PUBLIC_SITE_ORIGIN;
   const { protocol, origin } = window.location;
-  return protocol === "http:" || protocol === "https:" ? origin : "https://tibayahome.com";
+  return protocol === "http:" || protocol === "https:" ? origin : PUBLIC_SITE_ORIGIN;
 };
