@@ -68,6 +68,7 @@ import type { Booking } from "../../../../shared/schemas/booking";
 import type { ServiceRequest, ServiceRequestCreateInput } from "../../../../shared/schemas/serviceRequest";
 import { STATUS_LABELS } from "../../../../shared/schemas/serviceRequest";
 import { useRbac } from "../../../../shared/hooks/useRbac";
+import { FacilityShareCard } from "./FacilityShareCard";
 import { FacilityFinanceSummaryCard } from "./FacilityFinanceSummaryCard";
 import {
   fetchTelemedicineAdminCategories,
@@ -1261,6 +1262,9 @@ const FacilityWorkspacePage = ({ showOperationalSections = true }: FacilityWorks
       >
       {activeTab === "overview" && (
         <div className="space-y-6">
+      {facilityId && (
+        <FacilityShareCard facilityId={String(facilityId)} facilityName={facility.name} isSuperAdmin={isSuperAdmin} />
+      )}
       {canReadFacilities && facilityId && (
         <LiveStatusCard
           title="Live for telemedicine"
