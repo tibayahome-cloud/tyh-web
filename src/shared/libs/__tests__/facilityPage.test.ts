@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { facilityTypeLabel, isFacilityPageMissing, mapFacilityPage } from "../facilityPage";
+const native = vi.hoisted(() => ({ value: false }));
+vi.mock("../capacitor", () => ({ isNativePlatform: () => native.value }));
+
+import { facilityTypeLabel, isFacilityPageMissing, mapFacilityPage, publicSiteOrigin } from "../facilityPage";
 
 describe("facility page data", () => {
   it("reads the server's answer and drops services it cannot price", () => {
@@ -32,5 +35,12 @@ describe("facility page data", () => {
   it("knows a missing page from other failures", () => {
     expect(isFacilityPageMissing({ response: { status: 404 } })).toBe(true);
     expect(isFacilityPageMissing(new Error("Network Error"))).toBe(false);
+  });
+
+  it("shares the site's own address in a browser, and the public site's inside the Android app", () => {
+    native.value = false;
+    expect(publicSiteOrigin()).toBe(window.location.origin);
+    native.value = true;
+    expect(publicSiteOrigin()).toBe("https://tibayahome.com");
   });
 });
