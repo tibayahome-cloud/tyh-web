@@ -131,3 +131,109 @@ export const publicSiteOrigin = () => {
   const { protocol, origin } = window.location;
   return protocol === "http:" || protocol === "https:" ? origin : PUBLIC_SITE_ORIGIN;
 };
+
+/** How a visitor reached a facility's page: its printed QR code (`/q/<code>` adds `?from=qr`) or its link. */
+export type FacilityLinkSource = "qr" | "link";
+
+export const linkSourceFrom = (search: string): FacilityLinkSource =>
+  new URLSearchParams(search).get("from") === "qr" ? "qr" : "link";
+
+const VISIT_KEY_PREFIX = "tyh.facilityVisit:";
+const ARRIVAL_KEY = "tyh.facilityArrival";
+// Long enough to sign up and pay; short enough that a booking days later is not credited to an old visit.
+const ARRIVAL_TTL_MS = 2 * 60 * 60 * 1000;
+
+const session = (): Storage | null => {
+  try {
+    return typeof window === "undefined" ? null : window.sessionStorage;
+  } catch {
+    return null; // storage blocked (private mode, strict settings): counting is best effort
+  }
+};
+
+/**
+ * Count this visit once per browser tab, and remember the facility so a booking made with it can say it came through
+ * the link. Sends only the source; the server stores a number per day and nothing about the visitor. Never throws: a
+ * visit that could not be counted must not disturb the page.
+ */
+export const recordFacilityVisit = async (page: { id: string; slug: string }, source: FacilityLinkSource) => {
+  const storage = session();
+  try {
+    storage?.setItem(ARRIVAL_KEY, JSON.stringify({ facilityId: page.id, source, at: Date.now() }));
+  } catch {
+    // ignore
+  }
+  const visitKey = `${VISIT_KEY_PREFIX}${page.slug}`;
+  if (storage?.getItem(visitKey)) return;
+  try {
+    storage?.setItem(visitKey, "1");
+    await api.post(`/public/facilities/${encodeURIComponent(page.slug)}/visits`, { source });
+  } catch {
+    // ignore
+  }
+};
+
+/** "qr" or "link" when this tab arrived at this facility's page recently, so a hold with it is credited to the link. */
+export const facilityArrivalSource = (facilityId: string): FacilityLinkSource | null => {
+  try {
+    const raw = session()?.getItem(ARRIVAL_KEY);
+    if (!raw) return null;
+    const value = JSON.parse(raw) as { facilityId?: unknown; source?: unknown; at?: unknown };
+    if (value.facilityId !== facilityId || typeof value.at !== "number") return null;
+    if (Date.now() - value.at > ARRIVAL_TTL_MS) return null;
+    return value.source === "qr" || value.source === "link" ? value.source : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Visits and bookings from a facility's link and QR code, per day, for its admins. */
+export type FacilityLinkStatsDay = { date: string; qrVisits: number; linkVisits: number; bookings: number };
+
+export type FacilityLinkStats = {
+  days: number;
+  timezone: string;
+  from: string;
+  to: string;
+  totals: { qrVisits: number; linkVisits: number; visits: number; qrBookings: number; linkBookings: number; bookings: number };
+  daily: FacilityLinkStatsDay[];
+};
+
+const count = (value: unknown) => {
+  const n = num(value);
+  return n !== null && n > 0 ? Math.floor(n) : 0;
+};
+
+export const mapFacilityLinkStats = (value: unknown): FacilityLinkStats => {
+  const row = (value ?? {}) as Record<string, unknown>;
+  const totals = (row.totals ?? {}) as Record<string, unknown>;
+  const daily = (Array.isArray(row.daily) ? row.daily : []).map((item) => {
+    const day = (item ?? {}) as Record<string, unknown>;
+    return {
+      date: str(day.date),
+      qrVisits: count(day.qr_visits),
+      linkVisits: count(day.link_visits),
+      bookings: count(day.bookings)
+    };
+  });
+  return {
+    days: count(row.days) || daily.length,
+    timezone: str(row.timezone) || "Africa/Nairobi",
+    from: str(row.from),
+    to: str(row.to),
+    totals: {
+      qrVisits: count(totals.qr_visits),
+      linkVisits: count(totals.link_visits),
+      visits: count(totals.visits),
+      qrBookings: count(totals.qr_bookings),
+      linkBookings: count(totals.link_bookings),
+      bookings: count(totals.bookings)
+    },
+    daily: daily.filter((day) => day.date)
+  };
+};
+
+export const fetchFacilityLinkStats = async (facilityId: string): Promise<FacilityLinkStats> => {
+  const response = await api.get(`/facilities/${encodeURIComponent(facilityId)}/link-stats`);
+  return mapFacilityLinkStats((response.data as { data?: unknown } | undefined)?.data);
+};

@@ -3,15 +3,17 @@
  * consultation with that facility.
  */
 
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchMock = vi.hoisted(() => vi.fn());
+const visitMock = vi.hoisted(() => vi.fn());
 vi.mock("../../../../shared/libs/facilityPage", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../shared/libs/facilityPage")>()),
-  fetchFacilityPage: fetchMock
+  fetchFacilityPage: fetchMock,
+  recordFacilityVisit: visitMock
 }));
 
 import { mapFacilityPage } from "../../../../shared/libs/facilityPage";
@@ -30,10 +32,10 @@ const PAGE = {
   home_services: [{ service_id: "s2", service_key: "wound-dressing", name: "Wound dressing", price_cents: 150000, currency: "KES" }]
 };
 
-const show = (slug = "sample-clinic-mombasa") =>
+const show = (slug = "sample-clinic-mombasa", search = "") =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={[`/f/${slug}`]}>
+      <MemoryRouter initialEntries={[`/f/${slug}${search}`]}>
         <Routes>
           <Route path="/f/:slug" element={<FacilityPage />} />
         </Routes>
@@ -42,7 +44,10 @@ const show = (slug = "sample-clinic-mombasa") =>
   );
 
 describe("FacilityPage", () => {
-  beforeEach(() => fetchMock.mockReset());
+  beforeEach(() => {
+    fetchMock.mockReset();
+    visitMock.mockReset();
+  });
   afterEach(() => fetchMock.mockReset());
   afterEach(() => cleanup());
 
@@ -114,5 +119,27 @@ describe("FacilityPage", () => {
     // A network failure is retried twice (a missing page is not), so the message comes after a few seconds.
     expect(await screen.findByRole("button", { name: /try again/i }, { timeout: 6000 })).toBeInTheDocument();
     expect(screen.queryByText("This page is not available")).not.toBeInTheDocument();
+  });
+  it("counts the visit as a QR scan when it came from the short link", async () => {
+    fetchMock.mockResolvedValue(mapFacilityPage(PAGE));
+    show("sample-clinic-mombasa", "?from=qr");
+
+    await screen.findByRole("heading", { level: 1, name: "Sample Clinic" });
+    await waitFor(() => expect(visitMock).toHaveBeenCalledTimes(1));
+    expect(visitMock).toHaveBeenCalledWith(expect.objectContaining({ id: "fac-1", slug: "sample-clinic-mombasa" }), "qr");
+  });
+
+  it("counts a visit from the link, and nothing for a page that is not there", async () => {
+    fetchMock.mockResolvedValueOnce(mapFacilityPage(PAGE));
+    show();
+    await screen.findByRole("heading", { level: 1, name: "Sample Clinic" });
+    await waitFor(() => expect(visitMock).toHaveBeenCalledWith(expect.anything(), "link"));
+    cleanup();
+    visitMock.mockReset();
+
+    fetchMock.mockRejectedValueOnce({ response: { status: 404 } });
+    show("no-such-clinic");
+    await screen.findByRole("heading", { level: 1, name: "This page is not available" });
+    expect(visitMock).not.toHaveBeenCalled();
   });
 });

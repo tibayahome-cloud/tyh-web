@@ -1,5 +1,6 @@
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { BadgeCheck, House, Video } from "lucide-react";
 
 import { Skeleton } from "../../../shared/components/Skeleton";
@@ -8,6 +9,8 @@ import {
   facilityTypeLabel,
   fetchFacilityPage,
   isFacilityPageMissing,
+  linkSourceFrom,
+  recordFacilityVisit,
   type FacilityPage as FacilityPageData,
   type FacilityPageService
 } from "../../../shared/libs/facilityPage";
@@ -130,6 +133,14 @@ export const FacilityPage = () => {
     retry: (count, error) => !isFacilityPageMissing(error) && count < 2
   });
   const missing = !slug || (query.isError && isFacilityPageMissing(query.error));
+  const { search } = useLocation();
+  const loaded = query.data;
+
+  // Counted once the page is really there (a missing page counts nothing); once per tab, see recordFacilityVisit.
+  useEffect(() => {
+    if (loaded?.id && loaded.slug) void recordFacilityVisit(loaded, linkSourceFrom(search));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per facility; a changed query string is not a new visit
+  }, [loaded?.id]);
 
   return (
     <section className="container mx-auto max-w-3xl space-y-8 px-4 pb-16 pt-4 sm:pt-8 md:px-6">

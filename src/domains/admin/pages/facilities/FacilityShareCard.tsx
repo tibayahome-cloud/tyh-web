@@ -15,6 +15,7 @@ import {
   setFacilityPagesEnabled,
   type FacilityPublicLink
 } from "../../../../shared/libs/facilityPage";
+import { FacilityLinkStats } from "./FacilityLinkStats";
 
 type FacilityShareCardProps = {
   facilityId: string;
@@ -108,7 +109,7 @@ const ShareTools = ({ link, facilityName }: { link: FacilityPublicLink; facility
               onFocus={(event) => event.currentTarget.select()}
               className="min-h-11 w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900"
             />
-            <Button type="button" variant="primary" onClick={() => void copy()} icon={<Copy className="h-4 w-4" aria-hidden="true" />}>
+            <Button type="button" variant="primary" className="min-h-11 shrink-0 whitespace-nowrap" onClick={() => void copy()} icon={<Copy className="h-4 w-4" aria-hidden="true" />}>
               {copied ? "Copied" : "Copy link"}
             </Button>
             <span className="sr-only" aria-live="polite">
@@ -231,7 +232,12 @@ export const FacilityShareCard = ({ facilityId, facilityName, isSuperAdmin = fal
           This page will be visible to patients once the facility is approved and active.
         </p>
       )}
-      {link && link.pagesEnabled && link.listed && <ShareTools link={link} facilityName={facilityName} />}
+      {link && link.pagesEnabled && link.listed && (
+        <>
+          <ShareTools link={link} facilityName={facilityName} />
+          <FacilityLinkStats facilityId={facilityId} />
+        </>
+      )}
 
       {link && isSuperAdmin && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
