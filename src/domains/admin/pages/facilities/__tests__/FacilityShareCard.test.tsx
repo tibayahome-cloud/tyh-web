@@ -8,6 +8,7 @@ const lib = vi.hoisted(() => ({
   fetchFacilityPublicLink: vi.fn(),
   fetchFacilityLinkStats: vi.fn(),
   setFacilityPagesEnabled: vi.fn(),
+  PREVIEW_QUERY: "from=preview",
   publicSiteOrigin: () => "https://tibayahome.com"
 }));
 vi.mock("../../../../../shared/libs/facilityPage", () => lib);
@@ -30,10 +31,13 @@ const LINK = {
   pagesEnabled: true
 };
 
-const stats = (busy: Array<{ date: string; qrVisits: number; linkVisits: number; bookings: number }>) => {
+const stats = (
+  busy: Array<{ date: string; qrVisits: number; linkVisits: number; bookings: number; limited?: boolean }>
+) => {
   const daily = Array.from({ length: 30 }, (_, i) => {
     const date = `2026-${i < 12 ? "11" : "12"}-${String(i < 12 ? 18 + i : i - 11).padStart(2, "0")}`;
-    return busy.find((day) => day.date === date) ?? { date, qrVisits: 0, linkVisits: 0, bookings: 0 };
+    const found = busy.find((day) => day.date === date);
+    return found ? { limited: false, ...found } : { date, qrVisits: 0, linkVisits: 0, bookings: 0, limited: false };
   });
   const sum = (key: "qrVisits" | "linkVisits" | "bookings") => daily.reduce((n, day) => n + day[key], 0);
   return {
@@ -49,6 +53,7 @@ const stats = (busy: Array<{ date: string; qrVisits: number; linkVisits: number;
       linkBookings: 0,
       bookings: sum("bookings")
     },
+    limited: daily.some((day) => day.limited),
     daily
   };
 };
@@ -87,7 +92,7 @@ describe("FacilityShareCard", () => {
     expect(decodeURIComponent(whatsapp.getAttribute("href") ?? "")).toContain(
       "Book a video consultation with Pwani Family Clinic on Tiba Ya Home: https://tibayahome.com/f/pwani-family-clinic"
     );
-    expect(screen.getByRole("link", { name: /Open your page/ })).toHaveAttribute("href", "https://tibayahome.com/f/pwani-family-clinic");
+    expect(screen.getByRole("link", { name: /Open your page/ })).toHaveAttribute("href", "https://tibayahome.com/f/pwani-family-clinic?from=preview");
 
     fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("https://tibayahome.com/f/pwani-family-clinic"));
@@ -162,7 +167,7 @@ describe("FacilityShareCard", () => {
     lib.fetchFacilityPublicLink.mockResolvedValue(LINK);
     lib.fetchFacilityLinkStats.mockResolvedValue(
       stats([
-        { date: "2026-11-20", qrVisits: 5, linkVisits: 0, bookings: 0 },
+        { date: "2026-11-20", qrVisits: 6, linkVisits: 0, bookings: 0 },
         { date: "2026-12-16", qrVisits: 3, linkVisits: 2, bookings: 1 },
         { date: "2026-12-17", qrVisits: 1, linkVisits: 0, bookings: 0 }
       ])
@@ -171,12 +176,20 @@ describe("FacilityShareCard", () => {
 
     const section = await screen.findByRole("region", { name: "Last 30 days" });
     const figure = (label: string) => within(section).getByText(label).parentElement as HTMLElement;
-    await waitFor(() => expect(within(figure("QR code scans")).getByText("9")).toBeInTheDocument());
+    await waitFor(() => expect(within(figure("QR code scans")).getByText("10")).toBeInTheDocument());
     expect(within(figure("QR code scans")).getByText("4 in the last 7 days")).toBeInTheDocument();
     expect(within(figure("Link opens")).getByText("2")).toBeInTheDocument();
     expect(within(figure("Paid bookings")).getByText("1 from the QR code, 0 from the link")).toBeInTheDocument();
-    expect(within(section).getByRole("img", { name: /11 in all; the busiest day was 20 Nov/ })).toBeInTheDocument();
+    expect(within(section).getByRole("img", { name: /12 in all; the busiest day was 20 Nov/ })).toBeInTheDocument();
     expect(lib.fetchFacilityLinkStats).toHaveBeenCalledWith("fac-1");
+  });
+
+  it("says when a day reached the counting limit, and not otherwise", async () => {
+    lib.fetchFacilityPublicLink.mockResolvedValue(LINK);
+    lib.fetchFacilityLinkStats.mockResolvedValue(stats([{ date: "2026-12-17", qrVisits: 500, linkVisits: 0, bookings: 0, limited: true }]));
+    show();
+
+    expect(await screen.findByText(/reached the daily counting limit/)).toBeInTheDocument();
   });
 
   it("says plainly when nobody has visited yet", async () => {

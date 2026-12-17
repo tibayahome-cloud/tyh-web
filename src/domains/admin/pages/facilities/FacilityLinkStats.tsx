@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { Skeleton } from "../../../../shared/components/Skeleton";
@@ -63,6 +64,7 @@ const VisitsByDay = ({ stats }: { stats: Stats }) => {
  * 30 days. The server counts per day only, never who visited.
  */
 export const FacilityLinkStats = ({ facilityId }: { facilityId: string }) => {
+  const headingId = useId();
   const query = useQuery({
     queryKey: ["admin", "facilities", facilityId, "link-stats"],
     queryFn: () => fetchFacilityLinkStats(facilityId),
@@ -70,9 +72,9 @@ export const FacilityLinkStats = ({ facilityId }: { facilityId: string }) => {
   });
 
   return (
-    <section aria-labelledby="facility-link-stats-heading" className="mt-6 space-y-3 border-t border-slate-200 pt-4">
+    <section aria-labelledby={headingId} className="mt-6 space-y-3 border-t border-slate-200 pt-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h3 id="facility-link-stats-heading" className="text-sm font-semibold text-slate-900">
+        <h3 id={headingId} className="text-sm font-semibold text-slate-900">
           Last 30 days
         </h3>
         <p className="text-xs text-slate-600">Counted in Nairobi time. No visitor details are kept.</p>
@@ -108,6 +110,12 @@ export const FacilityLinkStats = ({ facilityId }: { facilityId: string }) => {
             />
           </dl>
           <VisitsByDay stats={query.data} />
+          {query.data.limited && (
+            <p className="text-sm text-slate-700">
+              Some days reached the daily counting limit, so their visits were not all counted. Unusually high numbers on
+              those days may not be real patients.
+            </p>
+          )}
         </>
       )}
     </section>

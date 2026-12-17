@@ -129,6 +129,14 @@ describe("FacilityPage", () => {
     expect(visitMock).toHaveBeenCalledWith(expect.objectContaining({ id: "fac-1", slug: "sample-clinic-mombasa" }), "qr");
   });
 
+  it("does not count the facility's own preview", async () => {
+    fetchMock.mockResolvedValue(mapFacilityPage(PAGE));
+    show("sample-clinic-mombasa", "?from=preview");
+
+    await screen.findByRole("heading", { level: 1, name: "Sample Clinic" });
+    expect(visitMock).not.toHaveBeenCalled();
+  });
+
   it("counts a visit from the link, and nothing for a page that is not there", async () => {
     fetchMock.mockResolvedValueOnce(mapFacilityPage(PAGE));
     show();

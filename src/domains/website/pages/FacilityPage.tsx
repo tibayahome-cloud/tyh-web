@@ -9,6 +9,7 @@ import {
   facilityTypeLabel,
   fetchFacilityPage,
   isFacilityPageMissing,
+  isPreviewVisit,
   linkSourceFrom,
   recordFacilityVisit,
   type FacilityPage as FacilityPageData,
@@ -138,7 +139,7 @@ export const FacilityPage = () => {
 
   // Counted once the page is really there (a missing page counts nothing); once per tab, see recordFacilityVisit.
   useEffect(() => {
-    if (loaded?.id && loaded.slug) void recordFacilityVisit(loaded, linkSourceFrom(search));
+    if (loaded?.id && loaded.slug && !isPreviewVisit(search)) void recordFacilityVisit(loaded, linkSourceFrom(search));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per facility; a changed query string is not a new visit
   }, [loaded?.id]);
 

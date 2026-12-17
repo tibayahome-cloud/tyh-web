@@ -138,6 +138,10 @@ export type FacilityLinkSource = "qr" | "link";
 export const linkSourceFrom = (search: string): FacilityLinkSource =>
   new URLSearchParams(search).get("from") === "qr" ? "qr" : "link";
 
+/** The facility's own admin opening their page from the Share card: not a patient, so not counted. */
+export const PREVIEW_QUERY = "from=preview";
+export const isPreviewVisit = (search: string) => new URLSearchParams(search).get("from") === "preview";
+
 const VISIT_KEY_PREFIX = "tyh.facilityVisit:";
 const ARRIVAL_KEY = "tyh.facilityArrival";
 // Long enough to sign up and pay; short enough that a booking days later is not credited to an old visit.
@@ -159,17 +163,29 @@ const session = (): Storage | null => {
 export const recordFacilityVisit = async (page: { id: string; slug: string }, source: FacilityLinkSource) => {
   const storage = session();
   try {
-    storage?.setItem(ARRIVAL_KEY, JSON.stringify({ facilityId: page.id, source, at: Date.now() }));
+    // A QR scan is the stronger signal: opening the same facility's link again in this tab keeps it as qr.
+    const kept = facilityArrivalSource(page.id) === "qr" ? "qr" : source;
+    storage?.setItem(ARRIVAL_KEY, JSON.stringify({ facilityId: page.id, source: kept, at: Date.now() }));
   } catch {
     // ignore
   }
   const visitKey = `${VISIT_KEY_PREFIX}${page.slug}`;
   if (storage?.getItem(visitKey)) return;
+  // Marked before sending, so a second mount (React's StrictMode) sees it at once; cleared again if sending failed, so
+  // the next load in this tab tries again.
   try {
     storage?.setItem(visitKey, "1");
-    await api.post(`/public/facilities/${encodeURIComponent(page.slug)}/visits`, { source });
   } catch {
     // ignore
+  }
+  try {
+    await api.post(`/public/facilities/${encodeURIComponent(page.slug)}/visits`, { source });
+  } catch {
+    try {
+      storage?.removeItem(visitKey);
+    } catch {
+      // ignore
+    }
   }
 };
 
@@ -188,7 +204,7 @@ export const facilityArrivalSource = (facilityId: string): FacilityLinkSource | 
 };
 
 /** Visits and bookings from a facility's link and QR code, per day, for its admins. */
-export type FacilityLinkStatsDay = { date: string; qrVisits: number; linkVisits: number; bookings: number };
+export type FacilityLinkStatsDay = { date: string; qrVisits: number; linkVisits: number; bookings: number; limited: boolean };
 
 export type FacilityLinkStats = {
   days: number;
@@ -196,6 +212,9 @@ export type FacilityLinkStats = {
   from: string;
   to: string;
   totals: { qrVisits: number; linkVisits: number; visits: number; qrBookings: number; linkBookings: number; bookings: number };
+  /** Some day reached the server's daily counting limit, so its number is not the whole story. */
+  limited: boolean;
+  /** One row per day, oldest first, ending today. */
   daily: FacilityLinkStatsDay[];
 };
 
@@ -213,7 +232,8 @@ export const mapFacilityLinkStats = (value: unknown): FacilityLinkStats => {
       date: str(day.date),
       qrVisits: count(day.qr_visits),
       linkVisits: count(day.link_visits),
-      bookings: count(day.bookings)
+      bookings: count(day.bookings),
+      limited: day.limited === true
     };
   });
   return {
@@ -229,7 +249,8 @@ export const mapFacilityLinkStats = (value: unknown): FacilityLinkStats => {
       linkBookings: count(totals.link_bookings),
       bookings: count(totals.bookings)
     },
-    daily: daily.filter((day) => day.date)
+    limited: row.limited === true,
+    daily: daily.filter((day) => day.date).sort((a, b) => a.date.localeCompare(b.date))
   };
 };
 

@@ -10,6 +10,7 @@ import {
   facilityArrivalSource,
   facilityTypeLabel,
   isFacilityPageMissing,
+  isPreviewVisit,
   linkSourceFrom,
   mapFacilityLinkStats,
   mapFacilityPage,
@@ -83,9 +84,27 @@ describe("counting a facility page visit", () => {
     expect(api.post).toHaveBeenCalledWith("/public/facilities/sample-clinic/visits", { source: "qr" });
   });
 
-  it("never lets a failed count disturb the page", async () => {
-    api.post.mockRejectedValue(new Error("Network Error"));
+  it("never lets a failed count disturb the page, and tries again on the next load", async () => {
+    api.post.mockRejectedValueOnce(new Error("Network Error"));
     await expect(recordFacilityVisit(PAGE, "link")).resolves.toBeUndefined();
+    await recordFacilityVisit(PAGE, "link");
+
+    expect(api.post).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a QR scan as the source when the same facility's link is opened later in the tab", async () => {
+    await recordFacilityVisit(PAGE, "qr");
+    await recordFacilityVisit(PAGE, "link");
+    expect(facilityArrivalSource("fac-1")).toBe("qr");
+
+    await recordFacilityVisit({ id: "fac-2", slug: "other-clinic" }, "link");
+    expect(facilityArrivalSource("fac-2")).toBe("link");
+    expect(facilityArrivalSource("fac-1")).toBeNull();
+  });
+
+  it("knows the facility's own preview from a patient's visit", () => {
+    expect(isPreviewVisit("?from=preview")).toBe(true);
+    expect(isPreviewVisit("?from=qr")).toBe(false);
   });
 
   it("credits a hold with the same facility to the link, but not one with another facility or one much later", async () => {
@@ -106,17 +125,26 @@ describe("counting a facility page visit", () => {
     expect(facilityArrivalSource("fac-1")).toBeNull();
   });
 
-  it("reads the link counts and fills gaps with zero", () => {
+  it("reads the link counts oldest day first, and drops rows it cannot place", () => {
     const stats = mapFacilityLinkStats({
       days: 30,
       timezone: "Africa/Nairobi",
       from: "2026-11-18",
       to: "2026-12-17",
       totals: { qr_visits: 4, link_visits: 2, visits: 6, qr_bookings: 1, link_bookings: 0, bookings: 1 },
-      daily: [{ date: "2026-12-17", qr_visits: 4, link_visits: "2", bookings: -1 }, { qr_visits: 1 }]
+      limited: true,
+      daily: [
+        { date: "2026-12-17", qr_visits: 4, link_visits: "2", bookings: -1, limited: true },
+        { qr_visits: 1 },
+        { date: "2026-12-16", qr_visits: 0, link_visits: 0, bookings: 0 }
+      ]
     });
 
     expect(stats.totals).toEqual({ qrVisits: 4, linkVisits: 2, visits: 6, qrBookings: 1, linkBookings: 0, bookings: 1 });
-    expect(stats.daily).toEqual([{ date: "2026-12-17", qrVisits: 4, linkVisits: 0, bookings: 0 }]);
+    expect(stats.limited).toBe(true);
+    expect(stats.daily).toEqual([
+      { date: "2026-12-16", qrVisits: 0, linkVisits: 0, bookings: 0, limited: false },
+      { date: "2026-12-17", qrVisits: 4, linkVisits: 0, bookings: 0, limited: true }
+    ]);
   });
 });

@@ -11,6 +11,7 @@ import { WidgetError } from "../../../../shared/components/WidgetError";
 import { isNativePlatform } from "../../../../shared/libs/capacitor";
 import {
   fetchFacilityPublicLink,
+  PREVIEW_QUERY,
   publicSiteOrigin,
   setFacilityPagesEnabled,
   type FacilityPublicLink
@@ -122,7 +123,8 @@ const ShareTools = ({ link, facilityName }: { link: FacilityPublicLink; facility
             <MessageCircle className="h-4 w-4" aria-hidden="true" />
             Share on WhatsApp
           </a>
-          <a href={pageUrl} target="_blank" rel="noopener noreferrer" className={actionClass}>
+          {/* Marked as a preview, so the facility's own look at its page is not counted as a visit. */}
+          <a href={`${pageUrl}?${PREVIEW_QUERY}`} target="_blank" rel="noopener noreferrer" className={actionClass}>
             <ExternalLink className="h-4 w-4" aria-hidden="true" />
             Open your page
           </a>
