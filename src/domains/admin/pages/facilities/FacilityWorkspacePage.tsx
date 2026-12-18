@@ -1262,9 +1262,6 @@ const FacilityWorkspacePage = ({ showOperationalSections = true }: FacilityWorks
       >
       {activeTab === "overview" && (
         <div className="space-y-6">
-      {facilityId && (
-        <FacilityShareCard facilityId={String(facilityId)} facilityName={facility.name} isSuperAdmin={isSuperAdmin} />
-      )}
       {canReadFacilities && facilityId && (
         <LiveStatusCard
           title="Live for telemedicine"
@@ -1280,6 +1277,10 @@ const FacilityWorkspacePage = ({ showOperationalSections = true }: FacilityWorks
         <FacilitySetupChecklistCard steps={setupChecklist.steps} firstMissing={setupChecklist.firstMissing} onOpenTab={setActiveTab} />
       )}
 
+      {/* Booking status and what is left to fix come first; sharing the page comes once that is clear. */}
+      {facilityId && (
+        <FacilityShareCard facilityId={String(facilityId)} facilityName={facility.name} isSuperAdmin={isSuperAdmin} />
+      )}
       {isSuperAdmin && canManageFacility && facilityId && (
         <FacilityProfileCard facility={facility} onEditContactAndHours={openSettingsModal} onSaved={invalidateWorkspace} />
       )}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import QRCode from "qrcode";
-import { Copy, Download, ExternalLink, MessageCircle } from "lucide-react";
+import { Clock, Copy, Download, ExternalLink, MessageCircle } from "lucide-react";
 
 import { Button } from "../../../../shared/components/Button";
 import { Card } from "../../../../shared/components/Card";
@@ -188,9 +188,18 @@ const ShareTools = ({ link, facilityName }: { link: FacilityPublicLink; facility
   );
 };
 
+// Why there is nothing to share yet. A clock icon with the words, so the state never rests on colour alone.
+const NotYet = ({ children }: { children: string | string[] }) => (
+  <p className="flex items-start gap-2 rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-700">
+    <Clock className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+    <span>{children}</span>
+  </p>
+);
+
 /**
  * "Share your page": the facility's own link and QR code, so it can bring patients to book with it on Tiba Ya Home.
- * Facility admins see it for their facility; super admins see it for any facility, plus the platform-wide switch.
+ * Facility admins always see it for their facility, with a line saying why when there is nothing to share yet; super
+ * admins see it for any facility, plus the platform-wide switch.
  */
 export const FacilityShareCard = ({ facilityId, facilityName, isSuperAdmin = false }: FacilityShareCardProps) => {
   const queryClient = useQueryClient();
@@ -209,30 +218,25 @@ export const FacilityShareCard = ({ facilityId, facilityName, isSuperAdmin = fal
 
   const link = linkQuery.data;
 
-  // A facility admin only sees the card once there is something to share: while facility pages are off (or the link is
-  // still loading) it would push the facility's live status down with nothing to act on. Super admins always see it,
-  // because the switch lives here.
-  if (!isSuperAdmin && (!link || !link.pagesEnabled)) {
-    return linkQuery.isError ? <WidgetError what="your page link" onRetry={() => void linkQuery.refetch()} /> : null;
-  }
-
   return (
     <Card
       title="Share your page"
-      description="Patients who open this link or scan this code land on your page and book a video consultation with you."
+      description="Your facility's own link and QR code. Patients who use them land on your page and book a video consultation with you."
     >
       {linkQuery.isLoading && <Skeleton height={120} />}
       {linkQuery.isError && <WidgetError what="your page link" onRetry={() => void linkQuery.refetch()} />}
 
       {link && !link.pagesEnabled && (
-        <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-700">
-          Facility pages are switched off, so no facility&apos;s page, link or QR code works yet.
-        </p>
+        <NotYet>
+          {isSuperAdmin
+            ? "Facility pages are switched off, so no facility's page, link or QR code works yet."
+            : "Your link and QR code will appear here once Tiba Ya Home opens facility pages."}
+        </NotYet>
       )}
       {link && link.pagesEnabled && !link.listed && (
-        <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-700">
-          This page will be visible to patients once the facility is approved and active.
-        </p>
+        <NotYet>
+          The page, link and QR code will appear here once this facility is approved and active.
+        </NotYet>
       )}
       {link && link.pagesEnabled && link.listed && (
         <>
