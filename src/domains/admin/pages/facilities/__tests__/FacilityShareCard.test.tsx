@@ -112,14 +112,24 @@ describe("FacilityShareCard", () => {
     expect(createObjectURL).toHaveBeenCalled();
   });
 
-  it("shows a facility admin nothing while facility pages are off", async () => {
+  it("tells a facility admin the link is coming while facility pages are off, with no switch or tools", async () => {
     lib.fetchFacilityPublicLink.mockResolvedValue({ ...LINK, pagesEnabled: false });
-    const { container } = show();
+    show();
 
-    await waitFor(() => expect(lib.fetchFacilityPublicLink).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(container).toBeEmptyDOMElement();
+    expect(await screen.findByText("Your link and QR code will appear here once Tiba Ya Home opens facility pages.")).toBeInTheDocument();
+    expect(screen.getByText("Share your page")).toBeInTheDocument();
+    expect(screen.queryByText(/switched off/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Turn (on|off)/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Your page")).not.toBeInTheDocument();
     expect(qr.toDataURL).not.toHaveBeenCalled();
+  });
+
+  it("shows a facility admin a retry when the link fails to load", async () => {
+    lib.fetchFacilityPublicLink.mockRejectedValue(new Error("boom"));
+    show();
+
+    expect(await screen.findByRole("button", { name: /retry|try again/i })).toBeInTheDocument();
+    expect(screen.getByText("Share your page")).toBeInTheDocument();
   });
 
   it("never shows the switch to a facility admin, even while pages are on", async () => {
@@ -144,7 +154,7 @@ describe("FacilityShareCard", () => {
     lib.fetchFacilityPublicLink.mockResolvedValue({ ...LINK, listed: false });
     show();
 
-    expect(await screen.findByText(/visible to patients once the facility is approved/)).toBeInTheDocument();
+    expect(await screen.findByText(/appear here once this facility is approved and active/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Your page")).not.toBeInTheDocument();
   });
 
@@ -204,7 +214,7 @@ describe("FacilityShareCard", () => {
     lib.fetchFacilityPublicLink.mockResolvedValue({ ...LINK, listed: false });
     show({ isSuperAdmin: true });
 
-    expect(await screen.findByText(/visible to patients once the facility is approved/)).toBeInTheDocument();
+    expect(await screen.findByText(/appear here once this facility is approved and active/)).toBeInTheDocument();
     expect(lib.fetchFacilityLinkStats).not.toHaveBeenCalled();
   });
 });
