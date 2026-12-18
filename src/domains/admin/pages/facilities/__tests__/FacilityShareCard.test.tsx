@@ -128,7 +128,7 @@ describe("FacilityShareCard", () => {
     lib.fetchFacilityPublicLink.mockRejectedValue(new Error("boom"));
     show();
 
-    expect(await screen.findByRole("button", { name: /retry|try again/i })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /try again/i })).toBeInTheDocument();
     expect(screen.getByText("Share your page")).toBeInTheDocument();
   });
 

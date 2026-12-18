@@ -235,8 +235,7 @@ export const FacilityShareCard = ({ facilityId, facilityName, isSuperAdmin = fal
       )}
       {link && link.pagesEnabled && !link.listed && (
         <NotYet>
-          Your page, link and QR code will appear here once this facility is approved and active. The status above shows
-          what is left.
+          The page, link and QR code will appear here once this facility is approved and active.
         </NotYet>
       )}
       {link && link.pagesEnabled && link.listed && (
