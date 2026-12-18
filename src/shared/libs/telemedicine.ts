@@ -1,4 +1,5 @@
 import api from "./api";
+import { facilityArrivalSource } from "./facilityPage";
 import type {
   TechnicalIssueCategory,
   TelemedicineAssignmentBooking,
@@ -111,10 +112,13 @@ export const createHold = async (
   facilityId: string,
   input: { facilityServiceId: string; startAt: string; idempotencyKey?: string }
 ): Promise<TelemedicineHold> => {
+  // Credited to the facility's link or QR code when this tab came from its page (see recordFacilityVisit).
+  const source = facilityArrivalSource(facilityId);
   const response = await api.post(`/facilities/${facilityId}/telemedicine/holds`, {
     facility_service_id: input.facilityServiceId,
     start_at: input.startAt,
-    idempotency_key: input.idempotencyKey
+    idempotency_key: input.idempotencyKey,
+    ...(source ? { source } : {})
   });
   const hold = mapTelemedicineHold(response.data?.data);
   if (!hold) {
