@@ -30,8 +30,13 @@ export type HomeCareClinic = {
 export type HomeCareCoverage = {
   covered: boolean;
   service_id: string;
+  /** Set when the check was pinned to one facility (a visitor who came through its link): only that facility counts. */
+  pinned_facility_id?: string | null;
   facilities: HomeCareClinic[];
 };
+
+/** Where a visitor came from to a facility's page: its QR code or its link. Feeds the facility's link counts. */
+export type HomeCareLinkSource = "qr" | "link";
 
 export type CodeAnswer = {
   status: "sent" | "sign_in";
@@ -83,10 +88,11 @@ export const fetchHomeCareServices = async (kind: CareKind = "home"): Promise<Ho
 export const fetchHomeCareCoverage = async (
   serviceId: string,
   place: { lat: number; lng: number },
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  pinnedFacilityId?: string | null
 ): Promise<HomeCareCoverage> => {
   const response = await api.get<Envelope<HomeCareCoverage>>("/public/home-care/coverage", {
-    params: { service_id: serviceId, lat: place.lat, lng: place.lng },
+    params: { service_id: serviceId, lat: place.lat, lng: place.lng, ...(pinnedFacilityId ? { pinned_facility_id: pinnedFacilityId } : {}) },
     signal
   });
   return response.data.data;
@@ -98,6 +104,7 @@ export const sendHomeCareCode = async (body: {
   lat: number;
   lng: number;
   bot_token?: string;
+  pinned_facility_id?: string;
 }): Promise<CodeAnswer> => {
   const response = await api.post<Envelope<CodeAnswer>>("/public/home-care/code", body);
   return response.data.data;
@@ -115,6 +122,9 @@ export const createHomeCareRequest = async (body: {
   landmark?: string;
   scheduled_at?: string | null;
   legal_documents: Array<{ type: string; version: string }>;
+  /** Only this facility may take the visit; the API refuses (facility_not_covering) rather than send it elsewhere. */
+  pinned_facility_id?: string;
+  source?: HomeCareLinkSource;
 }): Promise<HomeCareRequestResult> => {
   const response = await api.post<Envelope<HomeCareRequestResult>>("/public/home-care/requests", body);
   return response.data.data;

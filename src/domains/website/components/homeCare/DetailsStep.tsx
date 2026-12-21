@@ -10,6 +10,7 @@ import {
   homeCareErrorCode,
   homeCareRetryAfter,
   sendHomeCareCode,
+  type HomeCareLinkSource,
   type HomeCareRequestResult
 } from "../../../../shared/libs/homeCarePublic";
 import { getApiError } from "../../../../shared/utils/errors";
@@ -23,11 +24,25 @@ type DetailsStepProps = {
   scheduledAt: string | null;
   onDone: (result: HomeCareRequestResult, phone: string) => void;
   ambulance?: boolean;
+  /** Set when the visitor came from a facility's page: the visit may go only there. */
+  pinnedFacilityId?: string | null;
+  /** How they reached that page (QR or link), for the facility's counts. Only sent with a pin. */
+  source?: HomeCareLinkSource | null;
 };
 
 type Problem = { message: string; callUs?: boolean; signIn?: boolean };
 
-export const DetailsStep = ({ serviceId, facilityId, place, scheduledAt, onDone, ambulance = false }: DetailsStepProps) => {
+export const DetailsStep = ({
+  serviceId,
+  facilityId,
+  place,
+  scheduledAt,
+  onDone,
+  ambulance = false,
+  pinnedFacilityId = null,
+  source = null
+}: DetailsStepProps) => {
+  const pin = pinnedFacilityId ? { pinned_facility_id: pinnedFacilityId } : {};
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [agreed, setAgreed] = useState(false);
@@ -55,6 +70,7 @@ export const DetailsStep = ({ serviceId, facilityId, place, scheduledAt, onDone,
     const message = getApiError(error, "Something went wrong. Please try again.");
     if (reason === "codes_unavailable") return { message, callUs: true };
     if (reason === "not_covered") return { message, callUs: true };
+    if (reason === "facility_not_covering") return { message: "This clinic does not visit that place. Go back to change the place, or find a clinic that does.", callUs: true };
     return { message };
   };
 
@@ -67,7 +83,8 @@ export const DetailsStep = ({ serviceId, facilityId, place, scheduledAt, onDone,
         service_id: serviceId,
         lat: place.lat,
         lng: place.lng,
-        ...(botToken ? { bot_token: botToken } : {})
+        ...(botToken ? { bot_token: botToken } : {}),
+        ...pin
       });
       if (answer.status === "sign_in") {
         setProblem({ message: "This number already has an account. Sign in to book your visit.", signIn: true });
@@ -102,7 +119,9 @@ export const DetailsStep = ({ serviceId, facilityId, place, scheduledAt, onDone,
         address_text: place.address.trim(),
         landmark: place.landmark.trim() || undefined,
         scheduled_at: scheduledAt,
-        legal_documents: currentLegalDocumentPayload()
+        legal_documents: currentLegalDocumentPayload(),
+        ...pin,
+        ...(pinnedFacilityId && source ? { source } : {})
       });
       onDone(result, phone.trim());
     } catch (error) {

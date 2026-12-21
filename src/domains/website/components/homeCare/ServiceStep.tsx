@@ -56,8 +56,21 @@ const useLocationIfAllowed = () => {
   return device;
 };
 
-export const ServiceStep = ({ onChoose, kind = "home" }: { onChoose: (service: HomeCareService) => void; kind?: CareKind }) => {
-  const query = useQuery({ queryKey: ["public", "home-care", "services", kind], queryFn: () => fetchHomeCareServices(kind), staleTime: 60_000 });
+export const ServiceStep = ({
+  onChoose,
+  kind = "home",
+  onlyIds
+}: {
+  onChoose: (service: HomeCareService) => void;
+  kind?: CareKind;
+  /** A facility's own booking: only the services it offers at home. */
+  onlyIds?: string[] | null;
+}) => {
+  const all = useQuery({ queryKey: ["public", "home-care", "services", kind], queryFn: () => fetchHomeCareServices(kind), staleTime: 60_000 });
+  const query = useMemo(
+    () => (onlyIds && all.data ? { ...all, data: all.data.filter((service) => onlyIds.includes(service.id)) } : all),
+    [all, onlyIds]
+  );
   const ambulance = kind === "ambulance";
   const device = useLocationIfAllowed();
   // Rounded so a device that moves a few metres does not ask again.

@@ -1,11 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Phone } from "lucide-react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { COMPANY_PHONE, COMPANY_PHONE_LOCAL } from "../../../shared/constants/contact";
 import { Stepper } from "../../../shared/components/Stepper";
 import { careServiceImage } from "../../../shared/utils/careServiceImage";
-import type { HomeCareClinic, HomeCareRequestResult, HomeCareService } from "../../../shared/libs/homeCarePublic";
+import { facilityArrivalSource, fetchFacilityPage, isFacilityPageMissing } from "../../../shared/libs/facilityPage";
+import {
+  fetchHomeCareServices,
+  type HomeCareClinic,
+  type HomeCareRequestResult,
+  type HomeCareService
+} from "../../../shared/libs/homeCarePublic";
+import { homeCareBookingPath } from "../../../shared/utils/returnPath";
 import { DetailsStep } from "../components/homeCare/DetailsStep";
 import { DoneStep } from "../components/homeCare/DoneStep";
 import { PayStep } from "../components/homeCare/PayStep";
@@ -29,6 +37,27 @@ export const BookHomeCare = () => {
   // choose, and the numbers to call stay at the top for anyone in real danger.
   const [searchParams] = useSearchParams();
   const ambulance = searchParams.get("care") === "ambulance";
+  // Opened from a facility's page (?clinic=<link name>&service=<id>): that service is chosen and the visit is pinned to that
+  // facility. A page that is gone or switched off leaves the ordinary booking, so the visitor is never stuck.
+  const clinicSlug = ambulance ? "" : (searchParams.get("clinic") ?? "").trim();
+  const wantedService = ambulance ? "" : (searchParams.get("service") ?? "").trim();
+  const clinicQuery = useQuery({
+    queryKey: ["public", "facility-page", clinicSlug],
+    queryFn: () => fetchFacilityPage(clinicSlug),
+    enabled: Boolean(clinicSlug),
+    staleTime: 60_000,
+    retry: (count, error) => !isFacilityPageMissing(error) && count < 2
+  });
+  const clinic = clinicSlug && clinicQuery.data?.id ? clinicQuery.data : null;
+  const pinned = useMemo(() => (clinic ? { id: clinic.id, name: clinic.name } : null), [clinic]);
+  const clinicServiceIds = useMemo(() => (clinic ? clinic.homeServices.map((item) => item.serviceId) : null), [clinic]);
+  const waitingForClinic = Boolean(clinicSlug) && clinicQuery.isLoading;
+  const services = useQuery({
+    queryKey: ["public", "home-care", "services", "home"],
+    queryFn: () => fetchHomeCareServices("home"),
+    enabled: Boolean(wantedService),
+    staleTime: 60_000
+  });
   const steps = ambulance ? AMBULANCE_STEPS : STEPS;
   const [step, setStep] = useState(0);
   const [service, setService] = useState<HomeCareService | null>(null);
@@ -42,6 +71,31 @@ export const BookHomeCare = () => {
   const markPaid = useCallback(() => setPaid(true), []);
   const region = useRef<HTMLDivElement>(null);
   const first = useRef(true);
+
+  // The service named in the link is chosen once, when the list (and the clinic, if any) has loaded. A service the clinic
+  // does not offer at home is not chosen: the visitor picks from its list instead.
+  const preselected = useRef(false);
+  useEffect(() => {
+    if (preselected.current || !wantedService || waitingForClinic || !services.data) return;
+    preselected.current = true;
+    const found = services.data.find((item) => item.id === wantedService);
+    if (!found || (clinicServiceIds && !clinicServiceIds.includes(found.id))) return;
+    setService(found);
+    setStep(1);
+  }, [wantedService, waitingForClinic, services.data, clinicServiceIds]);
+
+  // Leaving the facility ("See other clinics", "Find a clinic that does") keeps the service and the place but not the
+  // answer about who reaches it: that was about the facility alone. Back to the place, where coverage is checked again.
+  const lastPin = useRef(pinned?.id ?? null);
+  useEffect(() => {
+    const now = pinned?.id ?? null;
+    if (lastPin.current === now) return;
+    const hadPin = lastPin.current !== null;
+    lastPin.current = now;
+    if (!hadPin) return; // the clinic finishing loading is not a change of mind
+    setClinics([]);
+    setStep((current) => (current > 1 ? 1 : current));
+  }, [pinned?.id]);
 
   // A change of step moves the screen reader and the scroll to the new step, as the telemedicine page does.
   useEffect(() => {
@@ -59,7 +113,27 @@ export const BookHomeCare = () => {
   return (
     <section className="container mx-auto px-4 pb-16 pt-4 sm:pt-8 md:px-6">
       <div className={step === 0 && !done ? "w-full" : "mx-auto w-full max-w-2xl"}>
-        <h1 className="mb-3 text-xl font-bold tracking-tight text-slate-950 sm:mb-5 sm:text-3xl">{ambulance ? "Request an ambulance" : "Book home care"}</h1>
+        <h1 className="mb-3 text-xl font-bold tracking-tight text-slate-950 sm:mb-5 sm:text-3xl">
+          {ambulance ? "Request an ambulance" : pinned ? `Book a home visit with ${pinned.name}` : "Book home care"}
+        </h1>
+
+        {pinned && !done && (
+          <p className="-mt-1 mb-4 text-sm text-slate-600">
+            Your visit goes to {pinned.name}.{" "}
+            <Link
+              to={homeCareBookingPath(service ? { service: service.id } : {})}
+              className="inline-flex min-h-[44px] items-center font-semibold text-tiba-blue underline underline-offset-2"
+            >
+              See other clinics
+            </Link>
+          </p>
+        )}
+
+        {waitingForClinic && (
+          <p role="status" aria-live="polite" className="mb-4 text-sm text-slate-600">
+            Loading the clinic…
+          </p>
+        )}
 
         {ambulance && !done && (
           <div className="mb-5 rounded-2xl border-2 border-tiba-blue bg-white p-4" role="note">
@@ -100,9 +174,10 @@ export const BookHomeCare = () => {
             <DoneStep result={result} serviceName={service.name} phone={phoneUsed} ambulance={ambulance} />
           )}
 
-          {!done && step === 0 && (
+          {!done && step === 0 && !waitingForClinic && (
             <ServiceStep
               kind={ambulance ? "ambulance" : "home"}
+              onlyIds={clinicServiceIds}
               onChoose={(chosen) => {
                 if (service?.id !== chosen.id) setClinics([]);
                 setService(chosen);
@@ -117,6 +192,7 @@ export const BookHomeCare = () => {
               value={place}
               onChange={setPlace}
               ambulance={ambulance}
+              pinned={pinned}
               onContinue={(reaching) => {
                 setClinics(reaching);
                 setStep(ambulance ? 3 : 2);
@@ -133,6 +209,8 @@ export const BookHomeCare = () => {
               place={{ ...place.place.coords, address: place.place.name, landmark: place.landmark }}
               scheduledAt={time.mode === "later" ? new Date(time.at).toISOString() : null}
               ambulance={ambulance}
+              pinnedFacilityId={pinned?.id ?? null}
+              source={pinned ? facilityArrivalSource(pinned.id) : null}
               onDone={(created, phone) => {
                 setResult(created);
                 setPhoneUsed(phone);

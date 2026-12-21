@@ -78,15 +78,19 @@ describe("FacilityPage", () => {
     expect(await screen.findByText("KES 123.50")).toBeInTheDocument();
   });
 
-  it("lists home visits with prices but no booking yet", async () => {
+  it("lists home visits with prices and books each one pinned to the facility, with that service chosen", async () => {
     fetchMock.mockResolvedValue(mapFacilityPage(PAGE));
     show();
 
     const home = await screen.findByRole("region", { name: "Home visits" });
     expect(within(home).getByText("Wound dressing")).toBeInTheDocument();
     expect(within(home).getByText("KES 1,500")).toBeInTheDocument();
-    expect(within(home).queryByRole("link")).not.toBeInTheDocument();
-    expect(within(home).getByText(/coming soon/)).toBeInTheDocument();
+    expect(within(home).getByText(/You pay after the visit/)).toBeInTheDocument();
+    expect(within(home).queryByText(/coming soon/)).not.toBeInTheDocument();
+    expect(within(home).getByRole("link", { name: "Book Wound dressing at home with Sample Clinic" })).toHaveAttribute(
+      "href",
+      "/book/home-care?service=s2&clinic=sample-clinic-mombasa"
+    );
   });
 
   it("always offers other clinics", async () => {
