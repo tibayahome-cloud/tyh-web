@@ -9,7 +9,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
@@ -426,10 +426,11 @@ describe("through a facility's page (?clinic=<link name>&service=<id>)", () => {
     expect(api.fetchHomeCareCoverage).not.toHaveBeenCalled();
   });
 
-  it("falls back to the ordinary booking, service still chosen, when the facility's page is not available", async () => {
+  it("says the clinic's page is not available, then offers the ordinary booking with the service still chosen", async () => {
     facility.fetchFacilityPage.mockRejectedValue({ response: { status: 404 } });
     renderPage(PINNED_PATH);
 
+    expect(await screen.findByText(/The clinic in your link is not taking bookings here right now/)).toBeInTheDocument();
     expect(await screen.findByText("We can reach you.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Book home care" })).toBeInTheDocument();
     expect(api.fetchHomeCareCoverage).toHaveBeenCalledWith("svc-wound", { lat: -1.2921, lng: 36.8219 }, expect.anything());
@@ -448,6 +449,61 @@ describe("through a facility's page (?clinic=<link name>&service=<id>)", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Book home care" })).toBeInTheDocument();
     expect(screen.getByText(/Kilimani Clinic is 3\.8 km away/)).toBeInTheDocument();
     expect(api.fetchHomeCareCoverage).toHaveBeenLastCalledWith("svc-wound", { lat: -1.2921, lng: 36.8219 }, expect.anything());
+  });
+
+  it("asks to try again, and books nothing elsewhere, when the clinic cannot be loaded for another reason", { timeout: 10000 }, async () => {
+    facility.fetchFacilityPage.mockRejectedValue({ response: { status: 503 } });
+    renderPage(PINNED_PATH);
+
+    // The page tries twice more before giving up, as the facility page does.
+    expect(await screen.findByText(/We could not load the clinic/, undefined, { timeout: 8000 })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Try again|Retry/ })).toBeInTheDocument();
+    expect(screen.queryByText("We can reach you.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Wound dressing/ })).not.toBeInTheDocument();
+    expect(api.fetchHomeCareCoverage).not.toHaveBeenCalled();
+  });
+
+  it("never offers another clinic under the facility's name, even if the answer lists one", async () => {
+    api.fetchHomeCareCoverage.mockResolvedValue({ covered: true, service_id: "svc-wound", facilities: [CLINIC] });
+    renderPage(PINNED_PATH);
+
+    expect(await screen.findByText("Sample Clinic does not visit this place yet.")).toBeInTheDocument();
+    expect(screen.queryByText(/Kilimani Clinic/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Yes, come here" })).toBeDisabled();
+  });
+
+  it("checks coverage again when the browser's Back returns to the facility after See other clinics", async () => {
+    const BackButton = () => {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={() => navigate(-1)}>
+          Browser back
+        </button>
+      );
+    };
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={[PINNED_PATH]}>
+          <BookHomeCare />
+          <BackButton />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    await screen.findByText("Sample Clinic can reach you.");
+    api.fetchHomeCareCoverage.mockResolvedValue({ covered: true, service_id: "svc-wound", facilities: [CLINIC] });
+    await user.click(screen.getByRole("link", { name: "See other clinics" }));
+    await user.click(await screen.findByRole("button", { name: "Yes, come here" }));
+    await screen.findByRole("button", { name: "Continue" });
+    api.fetchHomeCareCoverage.mockResolvedValue({ covered: true, service_id: "svc-wound", pinned_facility_id: "fac-9", facilities: [SAMPLE_REACH] });
+
+    await user.click(screen.getByRole("button", { name: "Browser back" }));
+
+    expect(await screen.findByText("Sample Clinic can reach you.")).toBeInTheDocument();
+    // Back on the place step: the other clinic's answer is gone and the facility's own answer (from the cache) is shown.
+    expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Kilimani Clinic/)).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Book a home visit with Sample Clinic" })).toBeInTheDocument();
   });
 
   it("chooses the service from a plain link with no facility", async () => {

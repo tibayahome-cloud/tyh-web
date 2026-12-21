@@ -73,7 +73,9 @@ export const PlaceStep = ({ service, value, onChange, onContinue, ambulance = fa
     staleTime: 30_000
   });
 
-  const clinics = coverage.data?.facilities ?? [];
+  // With a pin only that facility counts, whatever else the answer lists (an API without pins would send the nearest).
+  const answered = coverage.data?.facilities ?? [];
+  const clinics = pinned ? answered.filter((item) => item.id === pinned.id) : answered;
   const nearest = clinics[0];
   const covered = Boolean(coverage.data?.covered && nearest);
   const needsLandmark = isUnnamed(value.place) && value.landmark.trim().length < 3;

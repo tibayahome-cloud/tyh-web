@@ -5,6 +5,7 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { COMPANY_PHONE, COMPANY_PHONE_LOCAL } from "../../../shared/constants/contact";
 import { Stepper } from "../../../shared/components/Stepper";
+import { WidgetError } from "../../../shared/components/WidgetError";
 import { careServiceImage } from "../../../shared/utils/careServiceImage";
 import { facilityArrivalSource, fetchFacilityPage, isFacilityPageMissing } from "../../../shared/libs/facilityPage";
 import {
@@ -38,7 +39,8 @@ export const BookHomeCare = () => {
   const [searchParams] = useSearchParams();
   const ambulance = searchParams.get("care") === "ambulance";
   // Opened from a facility's page (?clinic=<link name>&service=<id>): that service is chosen and the visit is pinned to that
-  // facility. A page that is gone or switched off leaves the ordinary booking, so the visitor is never stuck.
+  // facility. A page that is gone or switched off says so and then offers the ordinary booking, so the visitor is never
+  // stuck; any other failure to load it asks to try again, so a visit meant for that facility never goes elsewhere quietly.
   const clinicSlug = ambulance ? "" : (searchParams.get("clinic") ?? "").trim();
   const wantedService = ambulance ? "" : (searchParams.get("service") ?? "").trim();
   const clinicQuery = useQuery({
@@ -51,7 +53,9 @@ export const BookHomeCare = () => {
   const clinic = clinicSlug && clinicQuery.data?.id ? clinicQuery.data : null;
   const pinned = useMemo(() => (clinic ? { id: clinic.id, name: clinic.name } : null), [clinic]);
   const clinicServiceIds = useMemo(() => (clinic ? clinic.homeServices.map((item) => item.serviceId) : null), [clinic]);
-  const waitingForClinic = Boolean(clinicSlug) && clinicQuery.isLoading;
+  const clinicGone = Boolean(clinicSlug) && clinicQuery.isError && isFacilityPageMissing(clinicQuery.error);
+  const clinicFailed = Boolean(clinicSlug) && clinicQuery.isError && !clinicGone;
+  const waitingForClinic = Boolean(clinicSlug) && (clinicQuery.isLoading || clinicFailed);
   const services = useQuery({
     queryKey: ["public", "home-care", "services", "home"],
     queryFn: () => fetchHomeCareServices("home"),
@@ -84,15 +88,14 @@ export const BookHomeCare = () => {
     setStep(1);
   }, [wantedService, waitingForClinic, services.data, clinicServiceIds]);
 
-  // Leaving the facility ("See other clinics", "Find a clinic that does") keeps the service and the place but not the
-  // answer about who reaches it: that was about the facility alone. Back to the place, where coverage is checked again.
+  // Any change of pin (leaving it with "See other clinics" or "Find a clinic that does", or coming back to it with the
+  // browser's Back) keeps the service and the place but not the answer about who reaches it, which was for the old
+  // choice. Back to the place, where coverage is checked again, so a request never mixes one clinic with another's pin.
   const lastPin = useRef(pinned?.id ?? null);
   useEffect(() => {
     const now = pinned?.id ?? null;
     if (lastPin.current === now) return;
-    const hadPin = lastPin.current !== null;
     lastPin.current = now;
-    if (!hadPin) return; // the clinic finishing loading is not a change of mind
     setClinics([]);
     setStep((current) => (current > 1 ? 1 : current));
   }, [pinned?.id]);
@@ -129,9 +132,17 @@ export const BookHomeCare = () => {
           </p>
         )}
 
-        {waitingForClinic && (
+        {clinicSlug && clinicQuery.isLoading && (
           <p role="status" aria-live="polite" className="mb-4 text-sm text-slate-600">
             Loading the clinic…
+          </p>
+        )}
+
+        {clinicFailed && <WidgetError what="the clinic" onRetry={() => void clinicQuery.refetch()} className="mb-4" />}
+
+        {clinicGone && !done && (
+          <p role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            The clinic in your link is not taking bookings here right now. You can book with a clinic that visits you below.
           </p>
         )}
 
