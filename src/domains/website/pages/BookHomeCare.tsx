@@ -19,7 +19,7 @@ import { DetailsStep } from "../components/homeCare/DetailsStep";
 import { DoneStep } from "../components/homeCare/DoneStep";
 import { PayStep } from "../components/homeCare/PayStep";
 import { PlaceStep, type VisitPlace } from "../components/homeCare/PlaceStep";
-import { ServiceStep } from "../components/homeCare/ServiceStep";
+import { ServiceStep, type ClinicOffer } from "../components/homeCare/ServiceStep";
 import { TimeStep, type VisitTime } from "../components/homeCare/TimeStep";
 
 const STEPS = [{ title: "Care" }, { title: "Place" }, { title: "Time" }, { title: "Details" }];
@@ -53,9 +53,20 @@ export const BookHomeCare = () => {
   const clinic = clinicSlug && clinicQuery.data?.id ? clinicQuery.data : null;
   const pinned = useMemo(() => (clinic ? { id: clinic.id, name: clinic.name } : null), [clinic]);
   const clinicServiceIds = useMemo(() => (clinic ? clinic.homeServices.map((item) => item.serviceId) : null), [clinic]);
-  const clinicGone = Boolean(clinicSlug) && clinicQuery.isError && isFacilityPageMissing(clinicQuery.error);
-  const clinicFailed = Boolean(clinicSlug) && clinicQuery.isError && !clinicGone;
-  const waitingForClinic = Boolean(clinicSlug) && (clinicQuery.isLoading || clinicFailed);
+  const clinicOffer = useMemo<ClinicOffer | null>(
+    () =>
+      clinic
+        ? { name: clinic.name, prices: new Map(clinic.homeServices.map((item) => [item.serviceId, { cents: item.priceCents, currency: item.currency }])) }
+        : null,
+    [clinic]
+  );
+  // Judged only while there is no clinic loaded: a background refresh that fails later keeps the clinic already shown.
+  const noClinicYet = Boolean(clinicSlug) && !clinicQuery.data;
+  const clinicGone = noClinicYet && clinicQuery.isError && isFacilityPageMissing(clinicQuery.error);
+  const clinicFailed = noClinicYet && clinicQuery.isError && !clinicGone;
+  // Pending, not only loading: a request paused while offline is still waiting, and the booking must not start unpinned.
+  const clinicPending = noClinicYet && clinicQuery.isPending;
+  const waitingForClinic = clinicPending || clinicFailed;
   const services = useQuery({
     queryKey: ["public", "home-care", "services", "home"],
     queryFn: () => fetchHomeCareServices("home"),
@@ -97,7 +108,14 @@ export const BookHomeCare = () => {
     if (lastPin.current === now) return;
     lastPin.current = now;
     setClinics([]);
+    // Back at a facility that does not offer the chosen care at home: choose again from its own list.
+    if (service && clinicServiceIds && !clinicServiceIds.includes(service.id)) {
+      setService(null);
+      setStep(0);
+      return;
+    }
     setStep((current) => (current > 1 ? 1 : current));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on a change of pin only; service and list are read as they are then
   }, [pinned?.id]);
 
   // A change of step moves the screen reader and the scroll to the new step, as the telemedicine page does.
@@ -132,7 +150,7 @@ export const BookHomeCare = () => {
           </p>
         )}
 
-        {clinicSlug && clinicQuery.isLoading && (
+        {clinicPending && !clinicFailed && (
           <p role="status" aria-live="polite" className="mb-4 text-sm text-slate-600">
             Loading the clinic…
           </p>
@@ -188,7 +206,7 @@ export const BookHomeCare = () => {
           {!done && step === 0 && !waitingForClinic && (
             <ServiceStep
               kind={ambulance ? "ambulance" : "home"}
-              onlyIds={clinicServiceIds}
+              clinic={clinicOffer}
               onChoose={(chosen) => {
                 if (service?.id !== chosen.id) setClinics([]);
                 setService(chosen);

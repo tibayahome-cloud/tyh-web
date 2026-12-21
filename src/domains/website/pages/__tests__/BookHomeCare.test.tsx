@@ -49,6 +49,7 @@ vi.mock("../../../client/components/PlacePicker", () => ({
 }));
 
 import { BookHomeCare } from "../BookHomeCare";
+import { formatMoney } from "../../components/homeCare/format";
 
 const SERVICES = [
   { id: "svc-wound", key: "wound_care_home", name: "Wound dressing", description: "Dressing at home", base_price_cents: 100000, default_estimate_minutes: 45, category: { id: "c-nurse", name: "Nursing" } },
@@ -504,6 +505,52 @@ describe("through a facility's page (?clinic=<link name>&service=<id>)", () => {
     expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Kilimani Clinic/)).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Book a home visit with Sample Clinic" })).toBeInTheDocument();
+  });
+
+  it("shows the facility's own prices on its service list, not the nearest clinic's", async () => {
+    api.fetchHomeCarePrices.mockResolvedValue([
+      { service_id: "svc-wound", from_cents: 100000, currency: "KES", nearest: { facility_id: "fac-1", facility_name: "Kilimani Clinic", distance_km: 3.8, price_cents: 150000, currency: "KES" } }
+    ]);
+    renderPage("/book/home-care?clinic=sample-clinic");
+
+    const card = await screen.findByRole("button", { name: /Wound dressing/ });
+    expect(card).toHaveTextContent(formatMoney(300000, "KES").replace(/\s/g, " "));
+    expect(card).not.toHaveTextContent(/1,500/);
+    expect(within(card).queryByText(/Kilimani Clinic/)).not.toBeInTheDocument();
+    expect(screen.getByText("Prices at Sample Clinic. You pay after the visit.")).toBeInTheDocument();
+    expect(api.fetchHomeCarePrices).not.toHaveBeenCalled();
+  });
+
+  it("asks to choose again when the browser's Back returns to a facility that does not offer the care chosen meanwhile", async () => {
+    const BackButton = () => {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={() => navigate(-1)}>
+          Browser back
+        </button>
+      );
+    };
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={[PINNED_PATH]}>
+          <BookHomeCare />
+          <BackButton />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    await screen.findByText("Sample Clinic can reach you.");
+    await user.click(screen.getByRole("link", { name: "See other clinics" }));
+    await user.click(await screen.findByRole("button", { name: "Change" }));
+    await user.click(await screen.findByRole("button", { name: /Physiotherapy/ }));
+    await screen.findByRole("heading", { name: "Where should we come?" });
+
+    await user.click(screen.getByRole("button", { name: "Browser back" }));
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Book a home visit with Sample Clinic" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Wound dressing/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Physiotherapy/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Where should we come?" })).not.toBeInTheDocument();
   });
 
   it("chooses the service from a plain link with no facility", async () => {
