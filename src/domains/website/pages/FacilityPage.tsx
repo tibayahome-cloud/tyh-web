@@ -15,7 +15,7 @@ import {
   type FacilityPage as FacilityPageData,
   type FacilityPageService
 } from "../../../shared/libs/facilityPage";
-import { PUBLIC_TELEMEDICINE_BOOKING_PATH, telemedicineBookingPath } from "../../../shared/utils/returnPath";
+import { homeCareBookingPath, PUBLIC_TELEMEDICINE_BOOKING_PATH, telemedicineBookingPath } from "../../../shared/utils/returnPath";
 
 // Whole shillings without decimals ("KES 500"); otherwise always two ("KES 123.50").
 const money = (cents: number, currency: string) => {
@@ -91,10 +91,24 @@ const Loaded = ({ page }: { page: FacilityPageData }) => {
               Home visits
             </h2>
           </div>
-          <p className="text-sm text-slate-600">Booking a home visit with {page.name} from this page is coming soon.</p>
+          <p className="text-sm text-slate-600">
+            Choose a service, then show us where you are. {page.name} visits if your place is in its area. You pay after the visit.
+          </p>
           <ul className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white">
             {page.homeServices.map((service) => (
-              <ServiceRow key={service.serviceKey} service={{ ...service, estimateMinutes: null }} />
+              <ServiceRow
+                key={service.serviceKey}
+                service={{ ...service, estimateMinutes: null }}
+                action={
+                  <Link
+                    to={homeCareBookingPath({ service: service.serviceId, clinic: page.slug })}
+                    aria-label={`Book ${service.name} at home with ${page.name}`}
+                    className={`inline-flex min-h-11 items-center justify-center rounded-xl bg-tiba-blue px-5 text-sm font-semibold text-white hover:bg-tiba-blue/90 ${focusRing}`}
+                  >
+                    Book
+                  </Link>
+                }
+              />
             ))}
           </ul>
         </section>

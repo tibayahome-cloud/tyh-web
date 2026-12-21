@@ -23,6 +23,17 @@ export const PUBLIC_FIND_SPECIALIST_PATH = "/find-a-specialist";
 export const CLIENT_FIND_SPECIALIST_PATH = "/app/find-a-specialist";
 /** Where a visitor with no account asks for a carer to visit them at home. */
 export const PUBLIC_HOME_CARE_BOOKING_PATH = "/book/home-care";
+/**
+ * The home care booking opened from a facility's public page: that service already chosen, and the visit pinned to that
+ * facility (by its link name). Without a clinic it is the ordinary booking with the service chosen.
+ */
+export const homeCareBookingPath = (options: { service?: string; clinic?: string } = {}) => {
+  const params = new URLSearchParams();
+  if (options.service) params.set("service", options.service);
+  if (options.clinic) params.set("clinic", options.clinic);
+  const query = params.toString();
+  return query ? `${PUBLIC_HOME_CARE_BOOKING_PATH}?${query}` : PUBLIC_HOME_CARE_BOOKING_PATH;
+};
 /** Where a visitor with no account requests an ambulance: the home care request page with the ambulance services shown. */
 export const PUBLIC_AMBULANCE_REQUEST_PATH = "/book/home-care?care=ambulance";
 /** Where a signed-in client chooses and books home care inside the app. */

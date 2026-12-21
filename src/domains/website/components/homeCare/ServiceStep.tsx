@@ -56,8 +56,23 @@ const useLocationIfAllowed = () => {
   return device;
 };
 
-export const ServiceStep = ({ onChoose, kind = "home" }: { onChoose: (service: HomeCareService) => void; kind?: CareKind }) => {
-  const query = useQuery({ queryKey: ["public", "home-care", "services", kind], queryFn: () => fetchHomeCareServices(kind), staleTime: 60_000 });
+/** A facility's own booking: the services it offers at home, each at its own price. */
+export type ClinicOffer = { name: string; prices: Map<string, { cents: number; currency: string }> };
+
+export const ServiceStep = ({
+  onChoose,
+  kind = "home",
+  clinic = null
+}: {
+  onChoose: (service: HomeCareService) => void;
+  kind?: CareKind;
+  clinic?: ClinicOffer | null;
+}) => {
+  const all = useQuery({ queryKey: ["public", "home-care", "services", kind], queryFn: () => fetchHomeCareServices(kind), staleTime: 60_000 });
+  const query = useMemo(
+    () => (clinic && all.data ? { ...all, data: all.data.filter((service) => clinic.prices.has(service.id)) } : all),
+    [all, clinic]
+  );
   const ambulance = kind === "ambulance";
   const device = useLocationIfAllowed();
   // Rounded so a device that moves a few metres does not ask again.
@@ -65,9 +80,16 @@ export const ServiceStep = ({ onChoose, kind = "home" }: { onChoose: (service: H
   const prices = useQuery({
     queryKey: ["public", "home-care", "prices", kind, where?.lat ?? null, where?.lng ?? null],
     queryFn: () => fetchHomeCarePrices(kind, where),
+    // A facility's own booking shows that facility's prices, not the nearest one's.
+    enabled: !clinic,
     staleTime: 60_000
   });
   const priceFor = useMemo(() => new Map((prices.data ?? []).map((price) => [price.service_id, price])), [prices.data]);
+  const labelFor = (serviceId: string): string | null => {
+    if (!clinic) return priceLabel(priceFor.get(serviceId));
+    const own = clinic.prices.get(serviceId);
+    return own ? formatMoney(own.cents, own.currency) : null;
+  };
   const anyNearest = (prices.data ?? []).some((price) => price.nearest);
   // An ambulance request with one service on offer needs no choosing: go straight on, once. Back brings the list.
   const autoChosen = useRef(false);
@@ -142,6 +164,13 @@ export const ServiceStep = ({ onChoose, kind = "home" }: { onChoose: (service: H
             onChange={(event) => setText(event.target.value)}
           />
 
+          {clinic && (
+            <p className="text-sm text-slate-600" role="status">
+              Prices at {clinic.name}. You pay after the visit.
+            </p>
+          )}
+
+          {!clinic && (
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-600" role="status" aria-live="polite">
             {device.status === "found" && anyNearest && "Prices are for where you are now."}
             {device.status === "found" && prices.data && !anyNearest && "No facility reaches where you are yet. Prices shown are the lowest anywhere."}
@@ -161,6 +190,7 @@ export const ServiceStep = ({ onChoose, kind = "home" }: { onChoose: (service: H
             )}
             {device.status === "denied" && "Prices shown are the lowest any facility charges. The exact price shows once you choose the place."}
           </p>
+          )}
 
           {categories.length > 1 && (
             <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0" role="group" aria-label="Kinds of care">
@@ -204,10 +234,10 @@ export const ServiceStep = ({ onChoose, kind = "home" }: { onChoose: (service: H
                     <span className="flex flex-1 flex-col gap-1 p-4">
                       <span className="text-base font-semibold text-slate-900">{service.name}</span>
                       {service.description && <span className="line-clamp-2 text-sm text-slate-600">{service.description}</span>}
-                      {priceLabel(priceFor.get(service.id)) && (
-                        <span className="mt-auto pt-1 text-sm font-semibold text-slate-900">{priceLabel(priceFor.get(service.id))}</span>
+                      {labelFor(service.id) && (
+                        <span className="mt-auto pt-1 text-sm font-semibold text-slate-900">{labelFor(service.id)}</span>
                       )}
-                      <span className={`${priceLabel(priceFor.get(service.id)) ? "" : "mt-auto pt-1 "}text-xs text-slate-500`}>
+                      <span className={`${labelFor(service.id) ? "" : "mt-auto pt-1 "}text-xs text-slate-500`}>
                         About {service.default_estimate_minutes} minutes
                       </span>
                     </span>
