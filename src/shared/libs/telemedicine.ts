@@ -1,4 +1,5 @@
 import api from "./api";
+import { facilityArrivalSource } from "./facilityPage";
 import type {
   TechnicalIssueCategory,
   TelemedicineAssignmentBooking,
@@ -37,12 +38,14 @@ export type RemoteFacility = {
   timezone: string | null;
 };
 
+// Browsing needs no account, so the clinics, the open times and the policy come from the public routes. They return the
+// same shapes as the signed-in routes (open times without the provider count, which nothing here uses).
 export const discoverRemoteFacilities = async (
   serviceId: string,
   countryCode?: string,
   options: { ranking?: "earliest_slot" } = {}
 ): Promise<RemoteFacility[]> => {
-  const response = await api.get("/facilities/discover-remote", {
+  const response = await api.get("/public/telemedicine/facilities", {
     params: {
       service_id: serviceId,
       ...(countryCode ? { country_code: countryCode } : {}),
@@ -91,7 +94,7 @@ export const fetchAvailableSlots = async (
   startDate: string,
   endDate?: string
 ): Promise<AvailableSlotsResult> => {
-  const response = await api.get(`/facilities/${facilityId}/telemedicine/available-slots`, {
+  const response = await api.get(`/public/telemedicine/facilities/${facilityId}/available-slots`, {
     params: {
       facility_service_id: facilityServiceId,
       start_date: startDate,
@@ -109,10 +112,13 @@ export const createHold = async (
   facilityId: string,
   input: { facilityServiceId: string; startAt: string; idempotencyKey?: string }
 ): Promise<TelemedicineHold> => {
+  // Credited to the facility's link or QR code when this tab came from its page (see recordFacilityVisit).
+  const source = facilityArrivalSource(facilityId);
   const response = await api.post(`/facilities/${facilityId}/telemedicine/holds`, {
     facility_service_id: input.facilityServiceId,
     start_at: input.startAt,
-    idempotency_key: input.idempotencyKey
+    idempotency_key: input.idempotencyKey,
+    ...(source ? { source } : {})
   });
   const hold = mapTelemedicineHold(response.data?.data);
   if (!hold) {
@@ -269,7 +275,7 @@ export const reassignProvider = async (
 };
 
 export const fetchTelemedicinePolicy = async (): Promise<TelemedicinePolicy> => {
-  const response = await api.get("/telemedicine/policy");
+  const response = await api.get("/public/telemedicine/policy");
   const policy = mapTelemedicinePolicy(response.data?.data);
   if (!policy) {
     throw new Error("Failed to load telemedicine policy");
@@ -333,4 +339,59 @@ export const leaveSession = async (bookingId: string): Promise<{ sessionId: stri
     sessionId: typeof data.session_id === "string" ? data.session_id : "",
     status: typeof data.status === "string" ? data.status : ""
   };
+};
+
+/** The call page says it is still connected. Sent every 25 seconds once the join is confirmed; failures are ignored. */
+export const sendSessionHeartbeat = (bookingId: string) =>
+  api.post(`/telemedicine/bookings/${bookingId}/session/heartbeat`, {});
+
+export type ParticipantPresenceState = "in_call" | "left" | "no_signal" | "not_joined";
+export type ConsultationPresenceSummary = "both_in_call" | "provider_only" | "client_only" | "nobody" | "ended";
+
+export type ParticipantPresence = {
+  // A value the page does not know yet stays a string, so a newer server never breaks the page.
+  state: ParticipantPresenceState | string;
+  joinedAt: string | null;
+  lastSeenAt: string | null;
+  leftAt: string | null;
+};
+
+export type ConsultationPresence = {
+  sessionStatus: string;
+  ended: boolean;
+  client: ParticipantPresence;
+  provider: ParticipantPresence;
+  summary: ConsultationPresenceSummary | string;
+};
+
+const presenceText = (value: unknown) => (typeof value === "string" && value ? value : null);
+
+const mapParticipantPresence = (value: unknown): ParticipantPresence => {
+  const raw = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+  return {
+    // Missing data is "unknown", never a confident "not joined".
+    state: presenceText(raw.state) ?? "unknown",
+    joinedAt: presenceText(raw.joined_at),
+    lastSeenAt: presenceText(raw.last_seen_at),
+    leftAt: presenceText(raw.left_at)
+  };
+};
+
+/** Who is in each consultation right now, for admins. Bookings without a session, or outside the admin's scope, are absent. */
+export const fetchConsultationPresence = async (bookingIds: string[]): Promise<Record<string, ConsultationPresence>> => {
+  if (bookingIds.length === 0) return {};
+  const response = await api.get("/telemedicine/presence", { params: { booking_ids: bookingIds.join(",") } });
+  const data = (response.data?.data ?? {}) as Record<string, unknown>;
+  const result: Record<string, ConsultationPresence> = {};
+  for (const [bookingId, value] of Object.entries(data)) {
+    const raw = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+    result[bookingId] = {
+      sessionStatus: presenceText(raw.session_status) ?? "",
+      ended: Boolean(raw.ended),
+      client: mapParticipantPresence(raw.client),
+      provider: mapParticipantPresence(raw.provider),
+      summary: presenceText(raw.summary) ?? "unknown"
+    };
+  }
+  return result;
 };

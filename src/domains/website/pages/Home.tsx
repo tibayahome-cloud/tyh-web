@@ -1,6 +1,12 @@
 
 import { Link, useNavigate } from "react-router-dom";
 import {
+    PUBLIC_AMBULANCE_REQUEST_PATH,
+    PUBLIC_HOME_CARE_BOOKING_PATH,
+    telemedicineBookingPath,
+    type TelemedicineChoice
+} from "../../../shared/utils/returnPath";
+import {
     ArrowRight,
     ShieldCheck,
     Clock,
@@ -9,20 +15,18 @@ import {
     HeartPulse,
     Phone,
     ChevronRight,
-    Siren,
     Smartphone,
     Check,
     Zap,
     Shield,
     Video,
     Stethoscope,
-    CalendarClock,
-    Search,
-    House
+    CalendarClock
 } from "lucide-react";
 import { motion } from "framer-motion";
 import { useServices } from "../../../shared/hooks/useServices";
-import { useAuth } from "../../../shared/hooks/useAuth";
+import { COMPANY_PHONE, COMPANY_PHONE_LOCAL } from "../../../shared/constants/contact";
+import { TaskTiles } from "../components/TaskTiles";
 
 // Assets
 import appMockup from "../../../assets/images/app-showcase.webp";
@@ -32,12 +36,10 @@ import nursingImage from "../../../assets/images/nursing.png";
 import therapyImage from "../../../assets/images/service-therapy.png";
 import elderlyImage from "../../../assets/images/service-elderly.png";
 import diagnosticsImage from "../../../assets/images/service-nurse.png";
-import labSampleCollectionImage from "../../../assets/images/lab-sample-collection.png";
 import telemedicineImage from "../../../assets/images/telemedicine-consultation.webp";
 import telemedicineHeroImage from "../../../assets/images/telemedicine-hero.webp";
 import labResultsReviewImage from "../../../assets/images/telemedicine/lab-results-review.webp";
 import specialistFollowUpImage from "../../../assets/images/telemedicine/generated/specialist-follow-up.webp";
-import mentalHealthImage from "../../../assets/images/telemedicine/mental-health-support.webp";
 
 const SectionHeader = ({ title, subtitle, centered = true }: { title: string; subtitle?: string; centered?: boolean }) => (
     <div className={`mb-12 ${centered ? "text-center" : "text-left"}`}>
@@ -48,31 +50,22 @@ const SectionHeader = ({ title, subtitle, centered = true }: { title: string; su
 
 export const Home = () => {
     const { data: services, isLoading } = useServices({ active: true });
-    const { isAuthenticated } = useAuth();
     const navigate = useNavigate();
+    // The landing page always sends a visitor to the public booking pages, whether or not the browser still holds a
+    // session: a session that has expired would otherwise bounce them to the login page from a button that promised a
+    // booking. The booking page itself recognises a signed-in client and asks a visitor for details only at the end.
     const handleServiceClick = (e: React.MouseEvent) => {
         e.preventDefault();
-        if (isAuthenticated) {
-            navigate("/app/home");
-        } else {
-            navigate("/login");
-        }
+        navigate(PUBLIC_HOME_CARE_BOOKING_PATH);
     };
 
-    // Remote consultations are booked in the client app, which owns the catalogue, the
-    // slot picker and payment. The public page only introduces the service and hands the
-    // visitor over: signed-in clients land on the booking screen, everyone else signs in
-    // first. Nothing about providers, availability or the catalogue is fetched or shown
-    // here -- that data is not public, and duplicating any of it would give us a second
-    // booking flow to keep in step with the real one.
-    const handleTelemedicineClick = (e: React.MouseEvent) => {
+    // Remote consultations are booked in the one booking dialog, which owns the catalogue, the slot picker and payment.
+    // The landing page only hands the visitor over, with what they already chose: a care area or one service.
+    const openTelemedicine = (choice: TelemedicineChoice = {}) => (e: React.MouseEvent) => {
         e.preventDefault();
-        if (isAuthenticated) {
-            navigate("/app/telemedicine");
-        } else {
-            navigate("/login");
-        }
+        navigate(telemedicineBookingPath(false, choice));
     };
+    const handleTelemedicineClick = openTelemedicine();
 
     const telemedicineHighlights = [
         {
@@ -113,6 +106,7 @@ export const Home = () => {
             unit: "per call",
             image: telemedicineImage,
             alt: "Doctor speaking with a patient by video",
+            choice: { service: "first-medical-consultation" },
         },
         {
             name: "Drug & Lab Report Review",
@@ -121,6 +115,7 @@ export const Home = () => {
             unit: "per review",
             image: labResultsReviewImage,
             alt: "Laboratory report being reviewed",
+            choice: { service: "follow-up-medical-consultation" },
         },
         {
             name: "Specialist Consultation",
@@ -129,6 +124,7 @@ export const Home = () => {
             unit: "per call",
             image: specialistFollowUpImage,
             alt: "Specialist providing a remote consultation",
+            choice: { category: "specialistcare" },
         },
     ];
 
@@ -146,45 +142,16 @@ export const Home = () => {
                         >
                             <span className="mb-5 hidden lg:inline-flex items-center gap-2 rounded-full border border-tiba-gold/40 bg-white px-3 py-1.5 text-xs font-bold uppercase tracking-wide text-tiba-gold">
                                 <HeartPulse className="h-4 w-4" />
-                                Divine care @ home
+                                Healthcare that comes to you
                             </span>
                             <h1 className="mb-4 text-3xl font-bold leading-tight sm:text-4xl lg:text-5xl">
                                 Your Healthcare. One Click Away.
                             </h1>
-                            <p className="mb-6 max-w-xl text-base leading-relaxed text-slate-700">
+                            <p className="mb-6 hidden max-w-xl text-base leading-relaxed text-slate-700 sm:block">
                                 From a doctor on video to a specialist at your fingertips, and professional care delivered to your home. Tiba Ya Home connects you to doctors, specialists, nurses, therapists, diagnostics, and <span className="font-bold text-tiba-blue">ambulance services</span> whenever and wherever you need them.
                             </p>
 
-                            <div className="grid max-w-xl grid-cols-2 gap-3 [&>button]:px-3 [&>button]:text-sm [&>button>svg]:shrink-0">
-                                <button
-                                    onClick={handleTelemedicineClick}
-                                    className="btn-primary inline-flex items-center justify-center gap-2"
-                                >
-                                    <Video className="w-5 h-5" />
-                                    <span>Talk to a Doctor Online</span>
-                                </button>
-                                <button
-                                    onClick={handleServiceClick}
-                                    className="btn-secondary inline-flex items-center justify-center gap-2"
-                                >
-                                    <House className="w-5 h-5" />
-                                    Book Home Care
-                                </button>
-                                <button
-                                    onClick={handleTelemedicineClick}
-                                    className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border-2 border-tiba-blue px-5 py-3 font-semibold text-tiba-blue transition-colors hover:bg-tiba-blue/5"
-                                >
-                                    <Search className="w-5 h-5" />
-                                    Find a Specialist
-                                </button>
-                                <button
-                                    onClick={handleServiceClick}
-                                    className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border-2 border-tiba-gold px-5 py-3 font-semibold text-tiba-gold transition-colors hover:bg-tiba-gold/10"
-                                >
-                                    <Siren className="w-5 h-5" />
-                                    Get Ambulance
-                                </button>
-                            </div>
+                            <TaskTiles isAuthenticated={false} />
 
                             <div className="mt-6 flex flex-wrap gap-x-5 gap-y-3">
                                 {[
@@ -205,7 +172,7 @@ export const Home = () => {
                             initial={{ opacity: 0, scale: 0.9 }}
                             whileInView={{ opacity: 1, scale: 1 }}
                             transition={{ duration: 0.8 }}
-                            className="relative order-first lg:order-none min-w-0 w-full flex-1"
+                            className="relative min-w-0 w-full flex-1"
                         >
                             <img
                                 src={telemedicineImage}
@@ -364,48 +331,8 @@ export const Home = () => {
                 </div>
             </section>
 
-            {/* Our Services */}
-            <section className="py-24 bg-slate-50">
-                <div className="container mx-auto px-4 md:px-6">
-                    <SectionHeader title="Our Services" />
-
-                    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 md:gap-8 lg:grid-cols-12">
-                        {[
-                            { name: "Online Doctor Consultation", img: telemedicineImage, onClick: handleTelemedicineClick },
-                            { name: "Mental Health Support", img: mentalHealthImage, onClick: handleTelemedicineClick },
-                            { name: "Doctor & Nurse Home Visits", img: doctorImage, onClick: handleServiceClick },
-                            { name: "Nursing & Long-Term Care", img: nursingImage, onClick: handleServiceClick },
-                            { name: "Therapy & Rehabilitation", img: therapyImage, onClick: handleServiceClick },
-                            { name: "Elderly & Assisted Living Care", img: elderlyImage, onClick: handleServiceClick },
-                            { name: "Diagnostics & Monitoring at Home", img: diagnosticsImage, onClick: handleServiceClick },
-                            { name: "Lab Sample Collection", img: labSampleCollectionImage, onClick: handleServiceClick }
-                        ].map((service, i) => (
-                            <button
-                                key={i}
-                                onClick={service.onClick}
-                                className="group col-span-1 h-full overflow-hidden rounded-2xl border border-slate-100 bg-white text-left shadow-sm transition-all hover:shadow-xl sm:col-span-1 lg:col-span-3"
-                            >
-                                <div className="relative aspect-[3/2] overflow-hidden bg-slate-100">
-                                    <img
-                                        src={service.img}
-                                        alt={service.name}
-                                        className="h-full w-full rounded-t-2xl object-cover transition-transform duration-500"
-                                    />
-                                    <div className="absolute inset-0 bg-tiba-blue/10 opacity-0 group-hover:opacity-100 transition-opacity" />
-                                </div>
-                                <div className="p-4 text-center">
-                                    <h3 className="text-sm md:text-base font-bold transition-colors">
-                                        {service.name}
-                                    </h3>
-                                </div>
-                            </button>
-                        ))}
-                    </div>
-                </div>
-            </section>
-
             {/* Ambulance Section */}
-            <section className="py-24 bg-tiba-blue relative text-white overflow-hidden">
+            <section id="ambulance" className="scroll-mt-20 py-24 bg-tiba-blue relative text-white overflow-hidden">
                 {/* Background Decorative patterns */}
                 <div className="absolute top-0 right-0 w-1/3 h-full bg-white/5 skew-x-12 translate-x-1/2" />
                 <div className="absolute bottom-0 left-0 w-1/4 h-1/2 bg-tiba-gold/10 blur-3xl rounded-full" />
@@ -433,12 +360,23 @@ export const Home = () => {
                                 ))}
                             </ul>
 
-                            <button
-                                onClick={handleServiceClick}
-                                className="btn-secondary"
+                            <Link
+                                to={PUBLIC_AMBULANCE_REQUEST_PATH}
+                                className="mb-8 inline-flex min-h-12 items-center gap-2 rounded-lg bg-tiba-gold px-6 font-bold text-slate-900 transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                             >
-                                Get Ambulance
-                            </button>
+                                Request an ambulance <ArrowRight className="h-5 w-5" aria-hidden="true" />
+                            </Link>
+
+                            <p className="mb-4 text-lg font-semibold text-white">
+                                Need an ambulance? Book now, or call {COMPANY_PHONE_LOCAL} <span className="font-normal text-blue-100">(non-emergency)</span>
+                            </p>
+                            <a
+                                href={`tel:${COMPANY_PHONE}`}
+                                className="inline-flex min-h-12 items-center gap-2 rounded-lg bg-white px-5 font-semibold text-tiba-blue transition-colors hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                            >
+                                <Phone className="h-5 w-5" aria-hidden="true" />
+                                Call {COMPANY_PHONE_LOCAL}
+                            </a>
                         </div>
 
                         <motion.div
@@ -476,7 +414,7 @@ export const Home = () => {
                             {introductoryServices.map((service) => (
                                 <button
                                     key={service.name}
-                                    onClick={handleTelemedicineClick}
+                                    onClick={openTelemedicine(service.choice)}
                                     className="group flex min-h-36 overflow-hidden rounded-xl border border-slate-200 bg-white text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
                                 >
                                     <img src={service.image} alt={service.alt} className="h-auto w-2/5 min-w-28 object-cover" />
@@ -539,7 +477,7 @@ export const Home = () => {
             <div className="py-12 bg-white text-center border-t border-slate-50">
                 <div className="container mx-auto px-4">
                     <p className="text-tiba-blue font-bold text-xl mb-2">Tiba Ya Home</p>
-                    <p className="text-tiba-gold font-medium italic">Divine Care @ Home</p>
+                    <p className="text-tiba-gold font-medium italic">Healthcare that comes to you</p>
                 </div>
             </div>
         </div>

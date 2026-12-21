@@ -111,10 +111,10 @@ export const provApp: FieldPreset = {
   fields: ["id", "status", "submitted_at", "reviewed_at", "notes"],
   includes: {
     items: {
-      fields: ["id", "status", "value_text", "file_url", "download_url", "comment"],
+      fields: ["id", "status", "value_text", "file_url", "download_url", "comment", "expires_on"],
       children: {
         requirement_type: {
-          fields: ["id", "label", "input_type"]
+          fields: ["id", "key", "label", "input_type", "display_order", "required_for_verification", "has_expiry", "editable_after_submission"]
         }
       }
     },
@@ -315,12 +315,31 @@ export const providerApplicationAdmin: FieldPreset = {
   fields: ["id", "user_id", "status", "submitted_at", "reviewed_at", "progress_percent", "current_step", "notes"],
   includes: {
     items: {
-      fields: ["id", "status", "value_text", "file_url", "download_url", "comment", "requirement_type_id"],
+      fields: ["id", "status", "value_text", "file_url", "download_url", "comment", "requirement_type_id", "expires_on"],
       children: {
         requirement_type: {
-          fields: ["id", "key", "label", "input_type"]
+          fields: ["id", "key", "label", "input_type", "required_for_verification", "has_expiry"]
         }
       }
+    }
+  }
+};
+
+/** What a reviewer needs to decide on a provider's documents: the provider, and each document with its dates. */
+export const providerApplicationReview: FieldPreset = {
+  resource: "provider_applications",
+  fields: ["id", "user_id", "status", "submitted_at", "documents_due_on"],
+  includes: {
+    items: {
+      fields: ["id", "status", "value_text", "file_url", "download_url", "comment", "expires_on", "verified_at", "verifier_name", "uploaded_by"],
+      children: {
+        requirement_type: {
+          fields: ["id", "key", "label", "input_type", "display_order", "required_for_verification", "has_expiry"]
+        }
+      }
+    },
+    user: {
+      fields: ["id", "full_name", "email"]
     }
   }
 };

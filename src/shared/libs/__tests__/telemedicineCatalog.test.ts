@@ -18,6 +18,7 @@ import {
   fetchTelemedicineCatalogServices,
   fetchTelemedicineAdminCategories,
   fetchTelemedicineCategories,
+  fetchSelectableTelemedicineSubcategories,
   fetchTelemedicineSubcategories
 } from "../telemedicineCatalog";
 
@@ -32,7 +33,7 @@ describe("telemedicine catalog client", () => {
     await expect(fetchTelemedicineCategories()).resolves.toEqual([
       expect.objectContaining({ id: "c1", name: "Medical", displayOrder: 1 })
     ]);
-    expect(mockGet).toHaveBeenCalledWith("/telemedicine/catalog/categories");
+    expect(mockGet).toHaveBeenCalledWith("/public/telemedicine/catalog/categories");
   });
 
   it("scopes subcategories and services to the selected parent", async () => {
@@ -43,8 +44,8 @@ describe("telemedicine catalog client", () => {
     await fetchTelemedicineSubcategories("c1");
     await fetchTelemedicineCatalogServices("sc1");
 
-    expect(mockGet).toHaveBeenNthCalledWith(1, "/telemedicine/catalog/subcategories", { params: { category_id: "c1" } });
-    expect(mockGet).toHaveBeenNthCalledWith(2, "/telemedicine/catalog/services", { params: { subcategory_id: "sc1" } });
+    expect(mockGet).toHaveBeenNthCalledWith(1, "/public/telemedicine/catalog/subcategories", { params: { category_id: "c1" } });
+    expect(mockGet).toHaveBeenNthCalledWith(2, "/public/telemedicine/catalog/services", { params: { subcategory_id: "sc1" } });
   });
 
   it("loads all active services when no subcategory is selected", async () => {
@@ -55,7 +56,38 @@ describe("telemedicine catalog client", () => {
     await expect(fetchTelemedicineCatalogServices()).resolves.toEqual([
       expect.objectContaining({ id: "s1", subcategoryId: "sc1" })
     ]);
-    expect(mockGet).toHaveBeenCalledWith("/telemedicine/catalog/services", { params: undefined });
+    expect(mockGet).toHaveBeenCalledWith("/public/telemedicine/catalog/services", { params: undefined });
+  });
+
+  it("offers providers every active specialty from the signed-in lists, not the public one that hides empty specialties", async () => {
+    mockGet.mockImplementation(async (url: string) =>
+      url.endsWith("/categories")
+        ? { data: { data: [{ id: "c1", key: "specialist", name: "Specialist care", status: "active" }] } }
+        : { data: { data: [{ id: "sc1", category_id: "c1", key: "derm", name: "Dermatology", status: "active" }] } }
+    );
+
+    await expect(fetchSelectableTelemedicineSubcategories()).resolves.toEqual([
+      expect.objectContaining({ id: "sc1", category: expect.objectContaining({ id: "c1" }) })
+    ]);
+    expect(mockGet).toHaveBeenCalledWith("/telemedicine/catalog/categories");
+    expect(mockGet).toHaveBeenCalledWith("/telemedicine/catalog/subcategories", { params: undefined });
+    expect(mockGet.mock.calls.some(([url]) => String(url).startsWith("/public/"))).toBe(false);
+  });
+
+  it("reads the cheapest clinic price and length, and leaves them null when the API sends none", async () => {
+    mockGet.mockResolvedValueOnce({
+      data: {
+        data: [
+          { id: "s1", subcategory_id: "sc1", base_price_cents: 250000, from_price_cents: 50000, from_currency: "KES", from_estimate_minutes: 60 },
+          { id: "s2", subcategory_id: "sc1", base_price_cents: 250000 }
+        ]
+      }
+    });
+
+    await expect(fetchTelemedicineCatalogServices()).resolves.toEqual([
+      expect.objectContaining({ id: "s1", basePriceCents: 250000, fromPriceCents: 50000, fromCurrency: "KES", fromEstimateMinutes: 60 }),
+      expect.objectContaining({ id: "s2", fromPriceCents: null, fromCurrency: null, fromEstimateMinutes: null })
+    ]);
   });
 
   it("preserves inactive entries for admin catalog management", async () => {

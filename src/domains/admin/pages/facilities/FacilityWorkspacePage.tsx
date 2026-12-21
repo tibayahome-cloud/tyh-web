@@ -28,7 +28,6 @@ import {
   fetchFacilityProviders,
   fetchFacilityServices,
   bootstrapFacilityProvider,
-  replaceFacilityServices,
   updateFacility,
   updateFacilityProviderCompensation,
   updateFacilityService
@@ -45,6 +44,7 @@ import type { LiveBlocker } from "../../../../shared/libs/liveStatus";
 import { facilitySetupChecklist } from "../../../../shared/utils/telemedicineReadiness";
 import { FacilityProfileCard } from "../../components/FacilityProfileCard";
 import { FacilityAdministratorsSection } from "../../components/FacilityAdministratorsSection";
+import { FacilityDocumentsPanel } from "../documents/FacilityDocumentsPanel";
 import {
   cancelFacilityServiceRequest,
   createFacilityServiceRequest,
@@ -68,6 +68,7 @@ import type { Booking } from "../../../../shared/schemas/booking";
 import type { ServiceRequest, ServiceRequestCreateInput } from "../../../../shared/schemas/serviceRequest";
 import { STATUS_LABELS } from "../../../../shared/schemas/serviceRequest";
 import { useRbac } from "../../../../shared/hooks/useRbac";
+import { FacilityShareCard } from "./FacilityShareCard";
 import { FacilityFinanceSummaryCard } from "./FacilityFinanceSummaryCard";
 import {
   fetchTelemedicineAdminCategories,
@@ -170,7 +171,7 @@ type FacilityWorkspacePageProps = {
   showOperationalSections?: boolean;
 };
 
-type WorkspaceTab = "overview" | "administrators" | "services" | "providers" | "operations" | "finance";
+type WorkspaceTab = "overview" | "administrators" | "services" | "providers" | "documents" | "operations" | "finance";
 
 type FacilitySettingsFormState = {
   phones: Array<Pick<FacilityPhone, "phone" | "label" | "isPrimary">>;
@@ -295,8 +296,10 @@ export const facilityResponseCountdownTone = (dueAt: string | null | undefined, 
 
 const extractErrorMessage = (error: unknown): string => {
   if (isAxiosError(error)) {
-    const data = error.response?.data as { data?: { message?: string }; meta?: { message?: string } } | undefined;
-    return data?.meta?.message ?? data?.data?.message ?? error.message;
+    const data = error.response?.data as
+      | { error?: { message?: string }; data?: { message?: string }; meta?: { message?: string } }
+      | undefined;
+    return data?.error?.message ?? data?.meta?.message ?? data?.data?.message ?? error.message;
   }
   return error instanceof Error ? error.message : "Request failed";
 };
@@ -345,6 +348,28 @@ export const validateBulkServiceRows = (rows: BulkServiceRow[]): string | null =
 export const buildBulkFacilityServiceInputs = (rows: BulkServiceRow[]): FacilityServiceInput[] =>
   rows.map((row) => buildFacilityServiceInput(row));
 
+/**
+ * Adds the chosen services to a facility one at a time, leaving its existing offerings untouched. Before, the whole
+ * list (existing plus new) was sent as a replacement, so one existing offering whose service had since been switched
+ * off in the catalogue made every addition fail. Each service now succeeds or fails on its own, and a failure names it.
+ */
+export const addFacilityServicesOneByOne = async (
+  rows: BulkServiceRow[],
+  create: (input: FacilityServiceInput) => Promise<unknown>
+): Promise<{ added: string[]; failed: { name: string; reason: string }[] }> => {
+  const added: string[] = [];
+  const failed: { name: string; reason: string }[] = [];
+  for (const row of rows) {
+    try {
+      await create(buildFacilityServiceInput(row));
+      added.push(row.name);
+    } catch (error) {
+      failed.push({ name: row.name, reason: extractErrorMessage(error) });
+    }
+  }
+  return { added, failed };
+};
+
 export const SERVICES_PAGE_SIZE = 10;
 
 /** Facilities can carry dozens of services; a name search keeps a long list scannable. */
@@ -369,16 +394,6 @@ export const paginateFacilityServices = (
   const start = (clampedPage - 1) * pageSize;
   return { items: services.slice(start, start + pageSize), page: clampedPage, totalPages };
 };
-
-const mapExistingFacilityServiceInput = (service: FacilityService): FacilityServiceInput => ({
-  serviceId: service.serviceId,
-  priceCents: service.priceCents,
-  currency: service.currency,
-  estimateDurationMinutes: service.estimateDurationMinutes,
-  active: service.active,
-  isEmergencyCapable: service.isEmergencyCapable,
-  deliveryMode: service.deliveryMode
-});
 
 export const buildProviderCompensationInput = (
   form: ProviderCompensationFormState
@@ -628,6 +643,8 @@ const FacilityWorkspacePage = ({ showOperationalSections = true }: FacilityWorks
     // Providers do not depend on showOperationalSections: the platform admin route turns that off to
     // hide the booking queue, but a super admin still has to manage a facility's providers here.
     { id: "providers", label: "Providers", available: canVerifyProviders },
+    // A facility admin has their own Documents page; here the super admin adds and reviews on the facility's behalf.
+    { id: "documents", label: "Documents", available: isSuperAdmin },
     { id: "operations", label: "Bookings", available: canManageBookings },
     { id: "finance", label: "Finance", available: canManageFinance }
   ].filter((tab) => tab.available) as { id: WorkspaceTab; label: string; available: boolean }[];
@@ -667,7 +684,10 @@ const FacilityWorkspacePage = ({ showOperationalSections = true }: FacilityWorks
     if (window.location.hash === "#facility-administrators" && canManageAdmins) {
       setActiveTab("administrators");
     }
-  }, [canManageAdmins]);
+    if (window.location.hash === "#facility-documents" && isSuperAdmin) {
+      setActiveTab("documents");
+    }
+  }, [canManageAdmins, isSuperAdmin]);
 
   const handleWorkspaceTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const currentIndex = workspaceTabs.findIndex((tab) => tab.id === activeTab);
@@ -943,12 +963,17 @@ const FacilityWorkspacePage = ({ showOperationalSections = true }: FacilityWorks
   });
 
   const bulkServiceMutation = useMutation({
-    mutationFn: () => {
-      const existing = facilityServices.map(mapExistingFacilityServiceInput);
-      const additions = buildBulkFacilityServiceInputs(bulkServiceRows);
-      const merged = new Map(existing.map((service) => [service.serviceId, service]));
-      additions.forEach((service) => merged.set(service.serviceId, service));
-      return replaceFacilityServices(String(facilityId), [...merged.values()]);
+    mutationFn: async () => {
+      const result = await addFacilityServicesOneByOne(bulkServiceRows, (input) => createFacilityService(String(facilityId), input));
+      if (result.failed.length > 0) {
+        // Keep only the ones that did not go in, so the form shows what is left to fix.
+        const failedNames = new Set(result.failed.map((item) => item.name));
+        setBulkServiceRows((rows) => rows.filter((row) => failedNames.has(row.name)));
+        invalidateWorkspace();
+        const added = result.added.length ? `Added ${result.added.join(", ")}. ` : "";
+        throw new Error(`${added}Could not add ${result.failed.map((item) => `${item.name} (${item.reason})`).join("; ")}.`);
+      }
+      return result;
     },
     onSuccess: () => {
       invalidateWorkspace();
@@ -1252,6 +1277,10 @@ const FacilityWorkspacePage = ({ showOperationalSections = true }: FacilityWorks
         <FacilitySetupChecklistCard steps={setupChecklist.steps} firstMissing={setupChecklist.firstMissing} onOpenTab={setActiveTab} />
       )}
 
+      {/* Booking status and what is left to fix come first; sharing the page comes once that is clear. */}
+      {facilityId && (
+        <FacilityShareCard facilityId={String(facilityId)} facilityName={facility.name} isSuperAdmin={isSuperAdmin} />
+      )}
       {isSuperAdmin && canManageFacility && facilityId && (
         <FacilityProfileCard facility={facility} onEditContactAndHours={openSettingsModal} onSaved={invalidateWorkspace} />
       )}
@@ -1329,6 +1358,12 @@ const FacilityWorkspacePage = ({ showOperationalSections = true }: FacilityWorks
       {activeTab === "administrators" && canManageAdmins && facilityId && (
         <section id="facility-administrators">
           <FacilityAdministratorsSection facilityId={String(facilityId)} />
+        </section>
+      )}
+
+      {activeTab === "documents" && isSuperAdmin && facilityId && (
+        <section id="facility-documents">
+          <FacilityDocumentsPanel facilityId={String(facilityId)} mode="super_admin" />
         </section>
       )}
 

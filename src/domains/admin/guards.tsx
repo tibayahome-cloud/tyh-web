@@ -13,3 +13,10 @@ export const PlatformAdminGuard = ({ children }: PropsWithChildren<unknown>) => 
     {children}
   </RequireRole>
 );
+
+/** Only the platform super admin: for screens whose API refuses everyone else (booking for a caller). */
+export const SuperAdminGuard = ({ children }: PropsWithChildren<unknown>) => (
+  <RequireRole role="admin.super" redirectTo="/admin">
+    {children}
+  </RequireRole>
+);

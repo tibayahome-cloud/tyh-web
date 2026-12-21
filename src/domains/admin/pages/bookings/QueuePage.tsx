@@ -173,7 +173,7 @@ const AdminBookingQueuePage = () => {
       return;
     }
     try {
-      await cancelMutation.mutateAsync({ bookingId: selectedBookingId, reason: finalReason });
+      await cancelMutation.mutateAsync({ bookingId: selectedBookingId, reason: finalReason, adminOverride: true });
       toast.showToast({ title: "Booking cancelled", variant: "success" });
       setCancelDialogOpen(false);
       bookingQuery.refetch();

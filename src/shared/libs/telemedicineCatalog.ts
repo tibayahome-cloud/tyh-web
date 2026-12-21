@@ -18,6 +18,8 @@ export type TelemedicineSubcategory = {
   status: string;
   displayOrder: number;
   category?: TelemedicineCategory | null;
+  /** From the public list only: how many clinicians a visitor can be booked with. The public list leaves out specialties with none. */
+  bookableClinicians?: number | null;
 };
 
 export type TelemedicineCatalogService = {
@@ -29,6 +31,12 @@ export type TelemedicineCatalogService = {
   basePriceCents: number;
   currency: string;
   defaultEstimateMinutes: number;
+  /** From the public list only: the cheapest price a clinic charges, and that offering's length. Each facility sets its
+   * own price over the catalogue one, so this, not basePriceCents, is what a visitor can actually pay. Null when no
+   * clinic offers it or the API is older. */
+  fromPriceCents?: number | null;
+  fromCurrency?: string | null;
+  fromEstimateMinutes?: number | null;
   isEmergencyCapable: boolean;
   status: string;
   tags: string[];
@@ -89,7 +97,8 @@ export const mapTelemedicineSubcategory = (value: unknown): TelemedicineSubcateg
     description: raw.description == null ? null : String(raw.description),
     status: String(raw.status ?? "active"),
     displayOrder: Number(raw.display_order ?? 0),
-    category: raw.category ? mapTelemedicineCategory(raw.category) : null
+    category: raw.category ? mapTelemedicineCategory(raw.category) : null,
+    ...(raw.bookable_clinicians == null ? {} : { bookableClinicians: Number(raw.bookable_clinicians) })
   };
 };
 
@@ -104,6 +113,9 @@ export const mapTelemedicineCatalogService = (value: unknown): TelemedicineCatal
     basePriceCents: Number(raw.base_price_cents ?? 0),
     currency: String(raw.currency ?? "KES"),
     defaultEstimateMinutes: Number(raw.default_estimate_minutes ?? 0),
+    fromPriceCents: typeof raw.from_price_cents === "number" ? raw.from_price_cents : null,
+    fromCurrency: typeof raw.from_currency === "string" ? raw.from_currency : null,
+    fromEstimateMinutes: typeof raw.from_estimate_minutes === "number" ? raw.from_estimate_minutes : null,
     isEmergencyCapable: Boolean(raw.is_emergency_capable),
     status: String(raw.status ?? "active"),
     tags: Array.isArray(raw.tags) ? raw.tags.map(String) : [],
@@ -111,15 +123,17 @@ export const mapTelemedicineCatalogService = (value: unknown): TelemedicineCatal
   };
 };
 
+// The three reads below are what a person browsing the booking steps sees, so they use the public routes: they work
+// before anyone has signed in, and return the same active-only lists a signed-in client gets.
 export const fetchTelemedicineCategories = async (): Promise<TelemedicineCategory[]> => {
-  const response = await api.get("/telemedicine/catalog/categories");
+  const response = await api.get("/public/telemedicine/catalog/categories");
   return dataRows(response.data).map(mapTelemedicineCategory).filter((item) => item.id && item.status === "active");
 };
 
 export const fetchTelemedicineSubcategories = async (
   categoryId?: string
 ): Promise<TelemedicineSubcategory[]> => {
-  const response = await api.get("/telemedicine/catalog/subcategories", {
+  const response = await api.get("/public/telemedicine/catalog/subcategories", {
     params: categoryId ? { category_id: categoryId } : undefined
   });
   return dataRows(response.data).map(mapTelemedicineSubcategory).filter((item) => item.id && item.status === "active");
@@ -138,15 +152,17 @@ export const selectableTelemedicineSubcategories = (
     .map((subcategory) => ({ ...subcategory, category: activeCategories.get(subcategory.categoryId) ?? null }));
 };
 
+// For giving a provider a specialty, so it reads the signed-in lists: the public list leaves out specialties nobody can be
+// booked for yet, and a specialty's first provider has to be able to pick it.
 export const fetchSelectableTelemedicineSubcategories = async (): Promise<TelemedicineSubcategory[]> => {
-  const [categories, subcategories] = await Promise.all([fetchTelemedicineCategories(), fetchTelemedicineSubcategories()]);
+  const [categories, subcategories] = await Promise.all([fetchTelemedicineAdminCategories(), fetchTelemedicineAdminSubcategories()]);
   return selectableTelemedicineSubcategories(subcategories, categories);
 };
 
 export const fetchTelemedicineCatalogServices = async (
   subcategoryId?: string
 ): Promise<TelemedicineCatalogService[]> => {
-  const response = await api.get("/telemedicine/catalog/services", {
+  const response = await api.get("/public/telemedicine/catalog/services", {
     params: subcategoryId ? { subcategory_id: subcategoryId } : undefined
   });
   return dataRows(response.data).map(mapTelemedicineCatalogService).filter((item) => item.id && item.status === "active");

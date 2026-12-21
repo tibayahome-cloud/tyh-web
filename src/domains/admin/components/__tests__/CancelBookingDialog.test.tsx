@@ -15,19 +15,27 @@ describe("CancelBookingDialog", () => {
   it("starts with no reason chosen and will not cancel until one is", async () => {
     const user = userEvent.setup();
     const onConfirm = renderDialog();
-    expect(screen.getByRole("combobox", { name: /Reason/ })).toHaveValue("");
+    for (const choice of screen.getAllByRole("radio")) {
+      expect(choice).not.toBeChecked();
+    }
     const confirm = screen.getByRole("button", { name: "Cancel booking" });
     expect(confirm).toBeDisabled();
-    await user.selectOptions(screen.getByRole("combobox", { name: /Reason/ }), "scheduling_conflict");
+    await user.click(screen.getByRole("radio", { name: /Time no longer works/ }));
     expect(confirm).toBeEnabled();
     await user.click(confirm);
     expect(onConfirm).toHaveBeenCalledWith(expect.stringContaining("[scheduling_conflict]"));
   });
 
-  it("requires a note when the reason is Other", async () => {
+  it("shows every reason in full, so none is cut off", () => {
+    renderDialog();
+    expect(screen.getAllByRole("radio")).toHaveLength(5);
+    expect(screen.getByText("Write what happened in the note.")).toBeInTheDocument();
+  });
+
+  it("requires a note when the reason is Something else", async () => {
     const user = userEvent.setup();
     const onConfirm = renderDialog();
-    await user.selectOptions(screen.getByRole("combobox", { name: /Reason/ }), "other");
+    await user.click(screen.getByRole("radio", { name: /Something else/ }));
     expect(screen.getByRole("button", { name: "Cancel booking" })).toBeDisabled();
     await user.type(screen.getByRole("textbox", { name: /Note/ }), "Duplicate booking");
     await user.click(screen.getByRole("button", { name: "Cancel booking" }));

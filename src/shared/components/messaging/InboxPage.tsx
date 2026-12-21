@@ -8,16 +8,28 @@ import { AppLayout } from "../AppLayout";
 import { Button } from "../Button";
 import { Loading } from "../Loading";
 import { Modal } from "../Modal";
+import { PersonPicker, type PickerPerson } from "./PersonPicker";
 import { useToast } from "../ToastProvider";
 import { useAuth } from "../../hooks/useAuth";
 import { useBookingList } from "../../hooks/useBookings";
 import { useSocket } from "../../hooks/useSocket";
-import { messagingKeys, useCreateThread, useSendMessage, useThreadMessages, useThreads } from "../../hooks/useMessaging";
+import {
+  messagingKeys,
+  useCreateThread,
+  useFacilityContacts,
+  useMarkThreadRead,
+  useSendMessage,
+  useThreadMessages,
+  useThreads,
+  useThreadWithPerson
+} from "../../hooks/useMessaging";
 import { conversationOptions } from "../../utils/inboxOptions";
 import { ConversationList, type Conversation } from "./ConversationList";
 import { MessageThread, type Message } from "./MessageThread";
 
 type Role = "provider" | "client";
+/** Who a new message goes to: someone you have a booking with, your facility (providers), or support. */
+type Target = "person" | "facility" | "support";
 
 type Props = {
   role: Role;
@@ -61,11 +73,12 @@ export const InboxPage = ({ role, basePath }: Props) => {
   const messagesQuery = useThreadMessages(threadId || null);
   const sendMutation = useSendMessage();
   const createThreadMutation = useCreateThread();
+  const markRead = useMarkThreadRead();
 
   const [query, setQuery] = useState("");
   const [composerOpen, setComposerOpen] = useState(false);
-  const [target, setTarget] = useState<"person" | "support">("person");
-  const [selectedBookingId, setSelectedBookingId] = useState("");
+  const [target, setTarget] = useState<Target>("person");
+  const [selectedPersonId, setSelectedPersonId] = useState("");
   const [supportSubject, setSupportSubject] = useState("");
 
   const bookings = useBookingList(
@@ -74,10 +87,20 @@ export const InboxPage = ({ role, basePath }: Props) => {
       : { clientId: user?.id ?? undefined, pageSize: 50, preset: "card" },
     { enabled: Boolean(user?.id) && composerOpen }
   );
+  // A provider can also write to the admins of their own facility; the choice appears only when there is one.
+  const facilityContacts = useFacilityContacts(role === "provider");
+  const facilityAdmins = useMemo(() => facilityContacts.data ?? [], [facilityContacts.data]);
+  const targets: Target[] = facilityAdmins.length > 0 ? ["person", "facility", "support"] : ["person", "support"];
   const options = useMemo(
     () => conversationOptions((bookings.data?.bookings ?? []) as never[], otherRole),
     [bookings.data?.bookings, otherRole]
   );
+
+  // Opening a conversation reads it: the server clears its unread count and its bell item.
+  const markReadMutate = markRead.mutate;
+  useEffect(() => {
+    if (threadId) markReadMutate(threadId);
+  }, [threadId, markReadMutate]);
 
   useEffect(() => {
     if (!socket || !threadId) return;
@@ -86,6 +109,8 @@ export const InboxPage = ({ role, basePath }: Props) => {
     const onMessage = (payload: { thread_id?: string }) => {
       if (payload?.thread_id === threadId) {
         queryClient.invalidateQueries({ queryKey: messagingKeys.messages(threadId) }).catch(() => undefined);
+        // A message that arrives while the conversation is open is read as it arrives.
+        markReadMutate(threadId);
       }
       queryClient.invalidateQueries({ queryKey: messagingKeys.threads() }).catch(() => undefined);
     };
@@ -94,7 +119,7 @@ export const InboxPage = ({ role, basePath }: Props) => {
       socket.emit?.("leave_room", { room });
       socket.off("message.created", onMessage);
     };
-  }, [socket, threadId, queryClient]);
+  }, [socket, threadId, queryClient, markReadMutate]);
 
   const threads: Conversation[] = useMemo(
     () =>
@@ -109,6 +134,7 @@ export const InboxPage = ({ role, basePath }: Props) => {
                 body: t.messages[0].body || "",
                 created_at: t.messages[0].createdAt || t.lastMessageAt || "",
                 sender_id: t.messages[0].senderUserId || "",
+                isMe: Boolean(user?.id) && t.messages[0].senderUserId === user?.id,
                 delivery_status: t.messages[0].deliveryStatus
               }
             : undefined,
@@ -118,6 +144,51 @@ export const InboxPage = ({ role, basePath }: Props) => {
       }),
     [threadsQuery.data, user?.id]
   );
+
+  // The newest conversation with each person, so someone already talked to opens that conversation.
+  const threadByPerson = useMemo(() => {
+    const map = new Map<string, string>();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    for (const page of threadsQuery.data?.pages ?? []) for (const t of (page as any).data ?? []) {
+      for (const participant of t.participants ?? []) {
+        if (participant.userId && participant.userId !== user?.id && !map.has(participant.userId)) map.set(participant.userId, t.id);
+      }
+    }
+    return map;
+  }, [threadsQuery.data, user?.id]);
+
+  const people: PickerPerson[] = useMemo(() => {
+    const rows = options.map((option) => ({
+      id: option.personId,
+      name: option.name,
+      detail: `Last: ${option.service}${option.when ? `, ${option.when}` : ""}${option.count > 1 ? ` · ${option.count} bookings together` : ""}`,
+      note: threadByPerson.has(option.personId) ? "Continue conversation" : undefined
+    }));
+    // People already talked to first, then the rest, each group newest first.
+    return [...rows.filter((row) => row.note), ...rows.filter((row) => !row.note)];
+  }, [options, threadByPerson]);
+  const facilityPeople: PickerPerson[] = useMemo(
+    () =>
+      facilityAdmins.map((admin) => ({
+        id: admin.id,
+        name: admin.name,
+        detail: "Facility admin",
+        note: threadByPerson.has(admin.id) ? "Continue conversation" : undefined
+      })),
+    [facilityAdmins, threadByPerson]
+  );
+  const choosingSomeone = target === "person" || target === "facility";
+  // The loaded page holds only the newest conversations, so for anyone not on it ask the server.
+  const knownThreadId = choosingSomeone ? threadByPerson.get(selectedPersonId) : undefined;
+  const threadLookup = useThreadWithPerson(selectedPersonId, choosingSomeone && !knownThreadId);
+  const existingThreadId = knownThreadId ?? (choosingSomeone ? threadLookup.data ?? undefined : undefined);
+  const continuing = Boolean(existingThreadId);
+
+  const chooseTarget = (value: Target) => {
+    setTarget(value);
+    // With one admin there is nobody else to choose.
+    setSelectedPersonId(value === "facility" && facilityAdmins.length === 1 ? facilityAdmins[0].id : "");
+  };
 
   const visibleThreads = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -145,18 +216,27 @@ export const InboxPage = ({ role, basePath }: Props) => {
 
   const openComposer = () => {
     setTarget("person");
-    setSelectedBookingId("");
+    setSelectedPersonId("");
     setSupportSubject("");
     setComposerOpen(true);
   };
 
   const startConversation = () => {
-    const scope = target === "person" ? "booking" : copy.supportScope;
+    const existing = existingThreadId;
+    if (existing) {
+      // Already talking: carry on in that conversation instead of starting another.
+      setComposerOpen(false);
+      navigate(`${basePath}/${existing}`);
+      return;
+    }
+    const selectedBookingId = options.find((option) => option.personId === selectedPersonId)?.bookingId ?? "";
+    const scope = target === "person" ? "booking" : target === "facility" ? "admin" : copy.supportScope;
     createThreadMutation
       .mutateAsync({
         scope,
         bookingId: scope === "booking" ? selectedBookingId : undefined,
-        title: scope === copy.supportScope ? supportSubject.trim() || undefined : undefined
+        title: scope === copy.supportScope ? supportSubject.trim() || undefined : undefined,
+        participants: scope === "admin" ? [{ userId: selectedPersonId, roleHint: "admin" }] : undefined
       })
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       .then((thread: any) => {
@@ -251,7 +331,7 @@ export const InboxPage = ({ role, basePath }: Props) => {
               <div className="flex flex-1 flex-col items-center justify-center p-10 text-center">
                 <MessageSquare aria-hidden="true" size={40} className="text-slate-400" />
                 <p className="mt-3 max-w-xs text-sm text-slate-700">
-                  Choose a conversation from the list, or start a new one with a {copy.other} or support.
+                  Choose a conversation from the list, or start a new one with a {copy.other}{facilityAdmins.length > 0 ? ", your facility" : ""} or support.
                 </p>
               </div>
             )}
@@ -259,57 +339,47 @@ export const InboxPage = ({ role, basePath }: Props) => {
         </div>
       </div>
 
-      <Modal open={composerOpen} onClose={() => setComposerOpen(false)} title="New message" description={`Choose who to write to.`}>
-        <div className="space-y-5 pt-2">
-          <div role="radiogroup" aria-label="Write to" className="flex rounded-2xl bg-slate-100 p-1">
-            {(["person", "support"] as const).map((value) => (
+      <Modal open={composerOpen} onClose={() => setComposerOpen(false)} title="New message" flush>
+        <div className="flex max-h-[calc(100dvh-8rem)] sm:max-h-[calc(100dvh-14rem)] flex-col gap-4 pt-1">
+          <div role="radiogroup" aria-label="Write to" className="flex shrink-0 rounded-2xl bg-slate-100 p-1">
+            {targets.map((value) => (
               <button
                 key={value}
                 type="button"
                 role="radio"
                 aria-checked={target === value}
-                onClick={() => setTarget(value)}
+                onClick={() => chooseTarget(value)}
                 className={classNames(
                   "min-h-[44px] flex-1 rounded-xl text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-tiba-blue",
-                  target === value ? "bg-white text-slate-900 shadow-sm" : "text-slate-700"
+                  target === value ? "bg-white text-tiba-blue shadow-sm ring-1 ring-tiba-blue/30" : "text-slate-700"
                 )}
               >
-                {value === "person" ? (role === "provider" ? "A client" : "A provider") : copy.support}
+                {value === "person" ? (role === "provider" ? "A client" : "A provider") : value === "facility" ? "My facility" : copy.support}
               </button>
             ))}
           </div>
 
-          {target === "person" ? (
+          {target === "facility" ? (
+            <PersonPicker
+              people={facilityPeople}
+              selectedId={selectedPersonId}
+              onSelect={setSelectedPersonId}
+              helper="The admins of your facility."
+              noun="admins"
+              groupName="conversation-person"
+            />
+          ) : target === "person" ? (
             bookings.isLoading ? (
               <Loading />
-            ) : options.length > 0 ? (
-              <fieldset className="space-y-2">
-                <legend className="sr-only">Choose a booking</legend>
-                {options.map((option) => (
-                  <label
-                    key={option.bookingId}
-                    className={classNames(
-                      "flex min-h-[56px] cursor-pointer items-center gap-3 rounded-2xl border p-3",
-                      selectedBookingId === option.bookingId ? "border-tiba-blue bg-sky-50" : "border-slate-200 hover:bg-slate-50"
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      name="conversation-booking"
-                      checked={selectedBookingId === option.bookingId}
-                      onChange={() => setSelectedBookingId(option.bookingId)}
-                      className="h-4 w-4"
-                    />
-                    <span>
-                      <span className="block text-sm font-semibold text-slate-900">{option.name}</span>
-                      <span className="block text-sm text-slate-600">
-                        {option.service}
-                        {option.when ? `, ${option.when}` : ""}
-                      </span>
-                    </span>
-                  </label>
-                ))}
-              </fieldset>
+            ) : people.length > 0 ? (
+              <PersonPicker
+                people={people}
+                selectedId={selectedPersonId}
+                onSelect={setSelectedPersonId}
+                helper="People you have a booking with."
+                noun={copy.otherLower}
+                groupName="conversation-person"
+              />
             ) : (
               <p className="rounded-2xl bg-slate-50 p-4 text-sm text-slate-700">
                 You have no bookings with {copy.otherLower} yet. Once you do, you can message them from here.
@@ -327,18 +397,18 @@ export const InboxPage = ({ role, basePath }: Props) => {
             </label>
           )}
 
-          <div className="flex gap-3">
+          <div className="flex shrink-0 gap-3 border-t border-slate-100 pt-3">
             <Button type="button" variant="ghost" className="min-h-[44px] flex-1" onClick={() => setComposerOpen(false)}>
               Cancel
             </Button>
             <Button
               type="button"
-              className="min-h-[44px] flex-1"
+              className="min-h-[44px] flex-1 disabled:bg-slate-200 disabled:text-slate-600"
               loading={createThreadMutation.isPending}
-              disabled={target === "person" && !selectedBookingId}
+              disabled={(choosingSomeone && !selectedPersonId) || (choosingSomeone && !knownThreadId && threadLookup.isFetching)}
               onClick={startConversation}
             >
-              Start conversation
+              {continuing ? "Open conversation" : "Start conversation"}
             </Button>
           </div>
         </div>

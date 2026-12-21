@@ -217,4 +217,21 @@ describe("TelemedicineRequestDialog catalog visuals", () => {
     expect(fetchSubcategoriesMock).toHaveBeenCalledTimes(1);
     expect(fetchCatalogServicesMock).toHaveBeenCalledTimes(1);
   });
+
+  it("prices a card from the cheapest clinic, with that clinic's length, and falls back to the catalogue price", async () => {
+    fetchCatalogServicesMock.mockResolvedValue([
+      { ...SERVICES[0], fromPriceCents: 50000, fromCurrency: "KES", fromEstimateMinutes: 60 },
+      { ...SERVICES[1], fromPriceCents: null, fromCurrency: null, fromEstimateMinutes: null }
+    ]);
+    renderDialog();
+
+    const gp = (await screen.findByText("30-minute GP Video Consultation")).closest("button") as HTMLElement;
+    expect(gp).toHaveTextContent(/From KES\s?500\.00/);
+    expect(gp).toHaveTextContent("60 min");
+    expect(gp).not.toHaveTextContent(/2,500/);
+
+    const cardio = screen.getByText("Cardiology Report Review").closest("button") as HTMLElement;
+    expect(cardio).toHaveTextContent(/From KES\s?5,000\.00/);
+    expect(cardio).toHaveTextContent("45 min");
+  });
 });

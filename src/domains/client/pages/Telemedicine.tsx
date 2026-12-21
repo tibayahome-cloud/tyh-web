@@ -1,12 +1,11 @@
 import { NeedsYourResponse } from "../../../shared/components/NeedsYourResponse";
-import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Video, ChevronRight, Calendar as CalendarIcon, Clock as ClockIcon } from "lucide-react";
 
 import { AppLayout } from "../../../shared/components/AppLayout";
 import { Button } from "../../../shared/components/Button";
 import { Loading } from "../../../shared/components/Loading";
-import { CountryRequiredBanner } from "../../../shared/components/CountryRequiredBanner";
 import { useAuth } from "../../../shared/hooks/useAuth";
 import { useBookingList } from "../../../shared/hooks/useBookings";
 import { useTelemedicinePolicy } from "../../../shared/hooks/useTelemedicine";
@@ -63,7 +62,43 @@ const ClientTelemedicinePage = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [dialogOpen, setDialogOpen] = useState(false);
+  // What the person already chose on the way here (a care area or one service); the markers are then removed below.
+  const [choice, setChoice] = useState<{
+    category: string | null;
+    service: string | null;
+    specialty: string | null;
+    facility: string | null;
+  }>({
+    category: null,
+    service: null,
+    specialty: null,
+    facility: null
+  });
+  const [searchParams, setSearchParams] = useSearchParams();
   const policyQuery = useTelemedicinePolicy();
+
+  // "Talk to a Doctor Online" arrives as /app/telemedicine?book=1: the person has already said what they want, so the
+  // booking opens at once instead of asking them to find and tap "Book a consultation". The marker is then removed, so
+  // closing the dialog or reloading the page does not open it again.
+  useEffect(() => {
+    if (searchParams.get("book") !== "1") {
+      return;
+    }
+    setChoice({
+      category: searchParams.get("category"),
+      service: searchParams.get("service"),
+      specialty: searchParams.get("specialty"),
+      facility: searchParams.get("facility")
+    });
+    setDialogOpen(true);
+    const rest = new URLSearchParams(searchParams);
+    rest.delete("book");
+    rest.delete("category");
+    rest.delete("service");
+    rest.delete("specialty");
+    rest.delete("facility");
+    setSearchParams(rest, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const { data, isLoading } = useBookingList(
     { clientId: user?.id ?? undefined, pageSize: 50, preset: "card" },
@@ -91,8 +126,6 @@ const ClientTelemedicinePage = () => {
             Book a consultation
           </Button>
         </div>
-
-        {!user?.countryCode && <CountryRequiredBanner onComplete={() => navigate("/app/profile")} />}
 
         <NeedsYourResponse bookingPath={(id) => `/app/bookings/${id}`} />
 
@@ -140,7 +173,13 @@ const ClientTelemedicinePage = () => {
         )}
       </div>
 
-      <TelemedicineRequestDialog open={dialogOpen} onClose={() => setDialogOpen(false)} onCreated={handleCreated} />
+      <TelemedicineRequestDialog
+        key={`${choice.category ?? ""}|${choice.service ?? ""}|${choice.specialty ?? ""}|${choice.facility ?? ""}`}
+        categoryKey={choice.category}
+        serviceKey={choice.service}
+        specialtyId={choice.specialty}
+        facilityId={choice.facility}
+        open={dialogOpen} onClose={() => setDialogOpen(false)} onCreated={handleCreated} />
     </AppLayout>
   );
 };

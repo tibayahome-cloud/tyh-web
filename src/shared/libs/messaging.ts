@@ -33,6 +33,16 @@ export const fetchThreads = async (cursor?: string): Promise<PaginatedResponse<T
   };
 };
 
+// The newest conversation the signed-in person already has with someone, or null. Asks the server,
+// so a conversation from months ago is found even when it is not on the loaded page of the inbox.
+export const fetchThreadWithPerson = async (personId: string): Promise<string | null> => {
+  const response = await api.get("/messaging/threads", {
+    params: { participant: personId, "page[size]": 1, fields: "id" }
+  });
+  const first = response.data?.data?.[0];
+  return first?.id ? String(first.id) : null;
+};
+
 export const fetchThreadMessages = async (threadId: string, cursor?: string): Promise<PaginatedResponse<Message>> => {
   const response = await api.get(`/messaging/threads/${threadId}/messages`, {
     params: {
@@ -168,4 +178,23 @@ export const fetchSupportContacts = async (
   const admins = normalizeContacts(data.admins ?? [], "admin");
   const matches = normalizeMatches(data.matches ?? []);
   return { admins, matches };
+};
+
+/** How many messages from other people this person has not read, across their conversations. */
+export const fetchUnreadMessageCount = async (): Promise<number> => {
+  const response = await api.get("/messaging/unread-count");
+  const value = response.data?.data?.unread_count;
+  return typeof value === "number" ? value : 0;
+};
+
+/** Marks a conversation read for this person; the server also clears its bell item. */
+export const markThreadRead = async (threadId: string): Promise<void> => {
+  await api.post(`/messaging/threads/${threadId}/read`);
+};
+
+/** For a provider: the admins of their own facility they can start a conversation with (empty for anyone else). */
+export const fetchFacilityContacts = async (): Promise<SupportContact[]> => {
+  const response = await api.get("/messaging/facility/contacts");
+  const data = response.data?.data;
+  return normalizeContacts(Array.isArray(data) ? data : [], "admin");
 };

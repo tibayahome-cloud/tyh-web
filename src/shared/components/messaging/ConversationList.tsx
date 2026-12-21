@@ -10,6 +10,8 @@ export type Conversation = {
     created_at: string;
     sender_id: string;
     delivery_status: string;
+    /** Sent by the person looking at the list. Only their own messages carry delivery ticks, as in any chat app. */
+    isMe?: boolean;
   };
   unreadCount?: number;
   avatarUrl?: string;
@@ -78,7 +80,7 @@ export const ConversationList = ({
                 <span className="mt-0.5 flex items-center gap-1.5">
                   {conv.lastMessage && (
                     <>
-                      {conv.lastMessage.delivery_status === "read" ? (
+                      {!conv.lastMessage.isMe ? null : conv.lastMessage.delivery_status === "read" ? (
                         <CheckCheck aria-hidden="true" size={14} className="shrink-0 text-tiba-blue" />
                       ) : conv.lastMessage.delivery_status === "delivered" ? (
                         <CheckCheck aria-hidden="true" size={14} className="shrink-0 text-slate-400" />

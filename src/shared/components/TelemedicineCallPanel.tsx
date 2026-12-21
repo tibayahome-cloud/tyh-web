@@ -4,6 +4,7 @@ import { PhoneOff, X } from "lucide-react";
 import { Button } from "./Button";
 import { Loading } from "./Loading";
 import { useAuth } from "../hooks/useAuth";
+import { sendSessionHeartbeat } from "../libs/telemedicine";
 import { useConfirmSessionJoinMutation, useEndSessionMutation, useJoinSessionMutation } from "../hooks/useTelemedicine";
 import type { TelemedicineSessionJoin } from "../schemas/telemedicine";
 import { friendlyJoinError, isInAppBrowser, waitingMessage } from "../utils/callJoin";
@@ -57,19 +58,37 @@ const loadJitsiScript = (domain: string): Promise<void> => {
   });
 };
 
+/**
+ * For a patient who joins from the link in their SMS, with no account: the session comes from the link instead of the
+ * signed-in routes. Everything else about the call is the same.
+ */
+export type LinkSession = {
+  join: () => Promise<TelemedicineSessionJoin>;
+  confirmJoined: () => void;
+  /** Tells the server this patient is still in the call; admins see who is in each consultation from it. */
+  heartbeat?: () => Promise<unknown>;
+  displayName: string;
+};
+
+// While connected, the page says so every 25 seconds. The server forgets it after 70, so a closed tab or a lost signal
+// shows as "no signal" to admins within about a minute, without anyone having to hang up.
+const HEARTBEAT_INTERVAL_MS = 25_000;
+
 type TelemedicineCallPanelProps = {
   bookingId: string;
   onLeave: () => void;
+  linkSession?: LinkSession;
 };
 
 // Self-hosted Jitsi, backend-issued opaque room + short-lived JWT (see the Telemedicine Plan's
 // session-boundary decisions). This component never invents a room name or token itself -- it
 // only renders what useJoinSessionMutation returns.
-export const TelemedicineCallPanel = ({ bookingId, onLeave }: TelemedicineCallPanelProps) => {
+export const TelemedicineCallPanel = ({ bookingId, onLeave, linkSession }: TelemedicineCallPanelProps) => {
   const { user } = useAuth();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const apiRef = useRef<JitsiMeetExternalAPIInstance | null>(null);
   const hasLeftRef = useRef(false);
+  const heartbeatRef = useRef<number | null>(null);
   // "check" is the camera and microphone step; the call itself only starts once the person taps Join.
   const [stage, setStage] = useState<"check" | "call">("check");
   const [loading, setLoading] = useState(true);
@@ -90,11 +109,19 @@ export const TelemedicineCallPanel = ({ bookingId, onLeave }: TelemedicineCallPa
   const confirmJoinMutation = useConfirmSessionJoinMutation();
   const endSessionMutation = useEndSessionMutation();
 
+  const stopHeartbeat = () => {
+    if (heartbeatRef.current !== null) {
+      window.clearInterval(heartbeatRef.current);
+      heartbeatRef.current = null;
+    }
+  };
+
   const leaveLocalCall = () => {
     if (hasLeftRef.current) {
       return;
     }
     hasLeftRef.current = true;
+    stopHeartbeat();
     apiRef.current?.dispose();
     apiRef.current = null;
     onLeave();
@@ -113,7 +140,7 @@ export const TelemedicineCallPanel = ({ bookingId, onLeave }: TelemedicineCallPa
 
     const setup = async () => {
       try {
-        const join = await joinMutation.mutateAsync(bookingId);
+        const join = linkSession ? await linkSession.join() : await joinMutation.mutateAsync(bookingId);
         if (cancelled) return;
         setJoinDetails(join);
         await loadJitsiScript(join.domain);
@@ -126,7 +153,7 @@ export const TelemedicineCallPanel = ({ bookingId, onLeave }: TelemedicineCallPa
           parentNode: containerRef.current,
           width: "100%",
           height: "100%",
-          userInfo: { displayName: user?.fullName ?? "Participant" },
+          userInfo: { displayName: linkSession?.displayName || user?.fullName || "Participant" },
           // Without disableDeepLinking a phone browser can show "open in the app / download the app"
           // instead of the call. The room and token belong to this site, so the app could not open it.
           configOverwrite: { prejoinPageEnabled: false, disableDeepLinking: true },
@@ -146,8 +173,15 @@ export const TelemedicineCallPanel = ({ bookingId, onLeave }: TelemedicineCallPa
         // Jitsi deployment being down, etc. can all fail silently after the token is minted).
         const refreshAlone = () => setAlone((api.getNumberOfParticipants?.() ?? 1) <= 1);
         const handleJoined = () => {
-          confirmJoinMutation.mutate(bookingId);
+          if (linkSession) linkSession.confirmJoined();
+          else confirmJoinMutation.mutate(bookingId);
           refreshAlone();
+          // Only after the call really connected: a page that never reached the call must not look present.
+          stopHeartbeat();
+          heartbeatRef.current = window.setInterval(() => {
+            const beat = linkSession ? linkSession.heartbeat?.() : sendSessionHeartbeat(bookingId);
+            void beat?.catch(() => undefined);
+          }, HEARTBEAT_INTERVAL_MS);
         };
         api.addEventListener("participantJoined", refreshAlone);
         api.addEventListener("participantLeft", refreshAlone);
@@ -167,6 +201,7 @@ export const TelemedicineCallPanel = ({ bookingId, onLeave }: TelemedicineCallPa
 
     return () => {
       cancelled = true;
+      stopHeartbeat();
       apiRef.current?.dispose();
       apiRef.current = null;
     };

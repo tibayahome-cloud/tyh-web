@@ -3,12 +3,13 @@
  * required reason, with the state of the booking deciding which of those are offered.
  */
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 let booking: Record<string, unknown>;
+const cancelMock = vi.fn();
 
 vi.mock("../../../../../shared/hooks/useOpenBookingChat", () => ({
   useOpenBookingChat: () => ({ openBookingChat: vi.fn(), openingBookingId: null })
@@ -16,7 +17,7 @@ vi.mock("../../../../../shared/hooks/useOpenBookingChat", () => ({
 vi.mock("../../../../../shared/hooks/useBookings", () => ({
   useBookingDetail: () => ({ data: booking, isLoading: false, refetch: vi.fn() }),
   useBookingEvents: () => ({ data: [], isLoading: false }),
-  useCancelBookingMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useCancelBookingMutation: () => ({ mutateAsync: cancelMock, isPending: false }),
   usePayBookingMutation: () => ({ mutateAsync: vi.fn(), isPending: false })
 }));
 vi.mock("../../../../../shared/hooks/useTelemedicine", () => ({
@@ -113,6 +114,22 @@ describe("telemedicine booking actions", () => {
     renderPage();
     await user.click(screen.getByRole("button", { name: "Cancel booking" }));
     expect(screen.getByRole("alert")).toHaveTextContent(/cannot be undone/i);
-    expect(screen.getByRole("combobox", { name: /Reason/ })).toHaveValue("");
+    for (const choice of screen.getAllByRole("radio")) {
+      expect(choice).not.toBeChecked();
+    }
+  });
+
+  it("cancels an unpaid booking whose time has passed, sending the administrator override", async () => {
+    cancelMock.mockReset().mockResolvedValue({});
+    booking = { ...base, paidAt: null, status: "telemedicine_awaiting_payment", scheduledAt: "2026-01-01T07:00:00Z" };
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByRole("button", { name: "Cancel booking" }));
+    await user.click(screen.getByRole("radio", { name: /Client asked us to cancel/ }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel booking" }));
+    expect(cancelMock).toHaveBeenCalledWith(
+      expect.objectContaining({ bookingId: "b1", adminOverride: true, reason: expect.stringContaining("[client_request]") })
+    );
   });
 });

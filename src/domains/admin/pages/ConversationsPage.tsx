@@ -8,12 +8,16 @@ import { Loading } from "../../../shared/components/Loading";
 import ApiErrorBanner from "../../../shared/components/ApiErrorBanner";
 import { classifyApiError } from "../../../shared/utils/errors";
 import { useAuth } from "../../../shared/hooks/useAuth";
+import { useRbac } from "../../../shared/hooks/useRbac";
+import { NewProviderMessageDialog } from "../components/NewProviderMessageDialog";
+import { useAdminFacilityScope } from "./finance/paymentAccess";
 import { useSocket } from "../../../shared/hooks/useSocket";
 import {
   useThreads,
   useThreadMessages,
   useSendMessage,
   useCreateThread,
+  useMarkThreadRead,
   messagingKeys,
 } from "../../../shared/hooks/useMessaging";
 import { useToast } from "../../../shared/components/ToastProvider";
@@ -58,6 +62,15 @@ const AdminConversationsPage = () => {
   const socket = useSocket();
 
   const [search, setSearch] = useState("");
+  const [composerOpen, setComposerOpen] = useState(false);
+  const { hasRole } = useRbac();
+  // A facility admin writes to the providers of their own facility, by default. (A super admin reads every conversation
+  // from this page, and does not start them here.)
+  const isFacilityAdmin = hasRole("admin.ops") && !hasRole(["admin.super", "admin"]);
+  const facilityScope = useAdminFacilityScope(isFacilityAdmin);
+  const createThread = useCreateThread();
+  const markRead = useMarkThreadRead();
+  const markReadMutate = markRead.mutate;
 
   const {
     data: threadsData,
@@ -79,6 +92,11 @@ const AdminConversationsPage = () => {
 
   const sendMutation = useSendMessage();
 
+  // Opening a conversation reads it: the server clears its unread count and its bell item.
+  useEffect(() => {
+    if (threadId) markReadMutate(threadId);
+  }, [threadId, markReadMutate]);
+
   useEffect(() => {
     if (!socket || !threadId) return;
     const room = `thread:${threadId}`;
@@ -86,6 +104,7 @@ const AdminConversationsPage = () => {
     const handleMessageEvent = (payload: { thread_id?: string }) => {
       if (payload?.thread_id === threadId) {
         queryClient.invalidateQueries({ queryKey: messagingKeys.messages(threadId) }).catch(() => undefined);
+        markReadMutate(threadId);
       }
       queryClient.invalidateQueries({ queryKey: messagingKeys.threads() }).catch(() => undefined);
     };
@@ -94,7 +113,7 @@ const AdminConversationsPage = () => {
       socket.emit?.("leave_room", { room });
       socket.off("message.created", handleMessageEvent);
     };
-  }, [socket, threadId, queryClient]);
+  }, [socket, threadId, queryClient, markReadMutate]);
 
   const rawThreads: Thread[] = useMemo(
     () => (threadsData?.pages.flatMap((page: any) => page.data) ?? []) as Thread[],
@@ -108,11 +127,13 @@ const AdminConversationsPage = () => {
       const other = t.participants.find((p: any) => p.userId !== user?.id);
       return {
         id: t.id,
-        title: t.title || (t.scope === 'booking' ? `Booking Support` : `General Support`),
+        // A two-person conversation has no title of its own: each side sees the other person's name.
+        title: t.title || other?.user?.fullName || other?.user?.email || (t.scope === 'booking' ? `Booking Support` : `General Support`),
         lastMessage: t.messages[0] ? {
           body: t.messages[0].body || "",
           created_at: t.messages[0].createdAt || t.lastMessageAt || "",
           sender_id: t.messages[0].senderUserId || "",
+                isMe: Boolean(user?.id) && t.messages[0].senderUserId === user?.id,
           delivery_status: t.messages[0].deliveryStatus
         } : undefined,
         unreadCount: (t as any).unreadCount || 0,
@@ -140,6 +161,33 @@ const AdminConversationsPage = () => {
 
   const selectedThread = threads.find(t => t.id === threadId);
 
+  // The providers this admin already has a conversation with, so the picker can say "Continue conversation".
+  const continueIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const thread of rawThreads) {
+      for (const participant of thread.participants) {
+        if (participant.userId && participant.userId !== user?.id) ids.add(participant.userId);
+      }
+    }
+    return ids;
+  }, [rawThreads, user?.id]);
+
+  const startWithProvider = (providerUserId: string) => {
+    createThread
+      .mutateAsync({ scope: "admin", participants: [{ userId: providerUserId, roleHint: "provider" }] })
+      .then((thread: any) => {
+        setComposerOpen(false);
+        navigate(`/admin/conversations/${thread.id}`);
+      })
+      .catch((error: unknown) => {
+        toast.showToast({
+          title: "Could not start the conversation",
+          description: error instanceof Error ? error.message : "Try again.",
+          variant: "error"
+        });
+      });
+  };
+
   return (
     <div className="flex flex-col h-[calc(100vh-64px)] overflow-hidden bg-slate-50">
       <div className="flex-1 flex overflow-hidden lg:p-6">
@@ -154,6 +202,16 @@ const AdminConversationsPage = () => {
                 <Shield size={20} className="text-tiba-blue" />
                 <h2 className="text-xl font-bold text-slate-900 tracking-tight">Inbox</h2>
               </div>
+              {isFacilityAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setComposerOpen(true)}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-tiba-blue px-4 text-sm font-semibold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-tiba-blue/40"
+                >
+                  <Plus size={16} aria-hidden="true" />
+                  New message
+                </button>
+              )}
             </div>
             <div className="p-4 bg-slate-50/50">
               <div className="relative">
@@ -220,13 +278,24 @@ const AdminConversationsPage = () => {
                 </div>
                 <h3 className="text-2xl font-bold text-slate-900 tracking-tight">Inbox</h3>
                 <p className="mt-2 text-slate-500 max-w-xs text-sm leading-relaxed">
-                  Select an active conversation to view messages and respond to users.
+                  {isFacilityAdmin
+                    ? "Select a conversation, or start one with a provider at your facility."
+                    : "Select an active conversation to view messages and respond to users."}
                 </p>
               </div>
             )}
           </div>
         </div>
       </div>
+      <NewProviderMessageDialog
+        open={composerOpen}
+        facilityId={facilityScope.facility?.id ?? null}
+        facilityName={facilityScope.facility?.name ?? null}
+        continueIds={continueIds}
+        starting={createThread.isPending}
+        onClose={() => setComposerOpen(false)}
+        onStart={startWithProvider}
+      />
     </div>
   );
 };

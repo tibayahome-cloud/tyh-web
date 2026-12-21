@@ -9,9 +9,9 @@
  * route that does not exist lands on the fallback and fails the assertion.
  */
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Navigate, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const useAuthMock = vi.fn();
@@ -43,8 +43,33 @@ beforeAll(() => {
 });
 
 const CLIENT_APP_HOME = "client-app-home";
-const LOGIN_PAGE = "login-page";
+const SIGNUP_PAGE = "signup-page";
+const PUBLIC_BOOKING_PAGE = "public-booking-page";
+const PUBLIC_HOME_CARE_PAGE = "public-home-care-page";
+const SPECIALIST_FINDER_PAGE = "specialist-finder-page";
 const NOT_FOUND_FALLBACK = "not-found-fallback";
+
+/** Shows where a visitor landed, including the destination carried in ?next=. */
+const SignUpProbe = () => {
+  const location = useLocation();
+  return (
+    <div>
+      {SIGNUP_PAGE}
+      <span data-testid="signup-search">{location.search}</span>
+    </div>
+  );
+};
+
+/** Shows where a visitor landed on the public booking page, with what they had already chosen. */
+const BookingProbe = () => {
+  const location = useLocation();
+  return (
+    <div>
+      {PUBLIC_BOOKING_PAGE}
+      <span data-testid="booking-search">{location.search}</span>
+    </div>
+  );
+};
 
 const renderHome = ({ isAuthenticated }: { isAuthenticated: boolean }) => {
   useAuthMock.mockReturnValue({ isAuthenticated });
@@ -58,7 +83,10 @@ const renderHome = ({ isAuthenticated }: { isAuthenticated: boolean }) => {
             honest: it fires for paths the app genuinely does not serve, rather than for
             /app routes this test did not happen to enumerate. */}
         <Route path="/app/*" element={<div>{CLIENT_APP_HOME}</div>} />
-        <Route path="/login" element={<div>{LOGIN_PAGE}</div>} />
+        <Route path="/signup" element={<SignUpProbe />} />
+        <Route path="/book/telemedicine" element={<BookingProbe />} />
+        <Route path="/book/home-care" element={<div>{PUBLIC_HOME_CARE_PAGE}</div>} />
+        <Route path="/find-a-specialist" element={<div>{SPECIALIST_FINDER_PAGE}</div>} />
         {/* Mirrors src/app/routes.tsx: an unknown path redirects to login. */}
         <Route path="/unknown" element={<div>{NOT_FOUND_FALLBACK}</div>} />
         <Route path="*" element={<Navigate to="/unknown" replace />} />
@@ -92,22 +120,30 @@ describe("homepage calls to action", () => {
     expect(screen.getByText("Premium Palliative")).toBeInTheDocument();
   });
 
-  describe("when the visitor is signed in", () => {
-    it.each([
-      "Talk to a Doctor",
-      "Find a Specialist",
-      "Book Home Care",
-      "Get Ambulance",
-      "View All Services & Care Packages"
-    ])("sends %s into the client app rather than back to login", async (label) => {
+  describe("when the browser still holds a session", () => {
+    // The site only checks that a login token is saved, not that it still works. A button that promised a booking must
+    // therefore never lead into the app, where an expired session ends at the login page.
+    it.each(["Video doctor consultation", "Find a specialist", "Mental health", "Lab results review", "Scan results review", "Prescription review", "Home care"])(
+      "sends the %s tile to the public booking pages, not into the app",
+      async (label) => {
+        const user = userEvent.setup();
+        renderHome({ isAuthenticated: true });
+
+        await user.click(screen.getByRole("link", { name: label }));
+
+        expect(screen.queryByText(CLIENT_APP_HOME)).not.toBeInTheDocument();
+        expect(screen.queryByText(SIGNUP_PAGE)).not.toBeInTheDocument();
+        expect(screen.queryByText(NOT_FOUND_FALLBACK)).not.toBeInTheDocument();
+      }
+    );
+
+    it("sends View All Services & Care Packages to the public home care page", async () => {
       const user = userEvent.setup();
       renderHome({ isAuthenticated: true });
 
-      await user.click(screen.getAllByRole("button", { name: new RegExp(label, "i") })[0]);
+      await user.click(screen.getAllByRole("button", { name: /View All Services & Care Packages/i })[0]);
 
-      expect(screen.getByText(CLIENT_APP_HOME)).toBeInTheDocument();
-      expect(screen.queryByText(LOGIN_PAGE)).not.toBeInTheDocument();
-      expect(screen.queryByText(NOT_FOUND_FALLBACK)).not.toBeInTheDocument();
+      expect(screen.getByText(PUBLIC_HOME_CARE_PAGE)).toBeInTheDocument();
     });
 
     it("routes every call to action to a route the router actually serves", async () => {
@@ -123,33 +159,125 @@ describe("homepage calls to action", () => {
         await user.click(screen.getAllByRole("button")[index]);
 
         expect(screen.queryByText(NOT_FOUND_FALLBACK)).not.toBeInTheDocument();
+        expect(screen.queryByText(CLIENT_APP_HOME)).not.toBeInTheDocument();
         view.unmount();
       }
     });
   });
 
   describe("when the visitor is signed out", () => {
-    it("sends the primary call to action to login", async () => {
+    it("sends the home-care call to action to the public home care booking page, not to sign-up", async () => {
       const user = userEvent.setup();
       renderHome({ isAuthenticated: false });
 
-      await user.click(screen.getAllByRole("button", { name: /Book Home Care/i })[0]);
+      await user.click(screen.getByRole("link", { name: "Home care" }));
 
-      expect(screen.getByText(LOGIN_PAGE)).toBeInTheDocument();
+      expect(screen.getByText(PUBLIC_HOME_CARE_PAGE)).toBeInTheDocument();
+      expect(screen.queryByText(SIGNUP_PAGE)).not.toBeInTheDocument();
       expect(screen.queryByText(CLIENT_APP_HOME)).not.toBeInTheDocument();
     });
 
-    it.each(["Talk to a Doctor", "Find a Specialist", "Video Doctor Consultation"])(
-      "sends %s to login when the visitor is signed out",
+    it("sends the Find a specialist tile to the public specialist finder, which then opens the booking on the specialty", async () => {
+      const user = userEvent.setup();
+      renderHome({ isAuthenticated: false });
+
+      await user.click(screen.getByRole("link", { name: "Find a specialist" }));
+
+      expect(screen.getByText(SPECIALIST_FINDER_PAGE)).toBeInTheDocument();
+      expect(screen.queryByText(SIGNUP_PAGE)).not.toBeInTheDocument();
+    });
+
+    it.each(["Video doctor consultation", "Mental health", "Lab results review", "Scan results review", "Prescription review"])(
+      "sends the %s tile to the public booking page, so the visitor sees services and times before any sign-up",
       async (label) => {
         const user = userEvent.setup();
         renderHome({ isAuthenticated: false });
 
-        await user.click(screen.getAllByRole("button", { name: new RegExp(label, "i") })[0]);
+        await user.click(screen.getByRole("link", { name: label }));
 
-        expect(screen.getByText(LOGIN_PAGE)).toBeInTheDocument();
+        expect(screen.getByText(PUBLIC_BOOKING_PAGE)).toBeInTheDocument();
+        expect(screen.queryByText(SIGNUP_PAGE)).not.toBeInTheDocument();
         expect(screen.queryByText(CLIENT_APP_HOME)).not.toBeInTheDocument();
+        expect(screen.queryByText(NOT_FOUND_FALLBACK)).not.toBeInTheDocument();
       }
     );
+  });
+
+  describe("what the visitor already chose is carried to the booking page", () => {
+    const TILE_CHOICES: Array<[string, string]> = [
+      ["Video doctor consultation", "?category=firstcare"],
+      ["Mental health", "?category=mental-health"],
+      ["Lab results review", "?service=follow-up-medical-consultation"],
+      ["Scan results review", "?service=diagnostic-report-review"],
+      ["Prescription review", "?service=medical-advice-referral"]
+    ];
+
+    it.each(TILE_CHOICES)("the %s tile opens the booking with %s", async (label, search) => {
+      const user = userEvent.setup();
+      renderHome({ isAuthenticated: false });
+
+      await user.click(screen.getByRole("link", { name: label }));
+
+      expect(screen.getByTestId("booking-search")).toHaveTextContent(search);
+    });
+
+    it.each([
+      ["Video Consultation", "?service=first-medical-consultation"],
+      ["Drug & Lab Report Review", "?service=follow-up-medical-consultation"],
+      ["Specialist Consultation", "?category=specialistcare"]
+    ])("the %s card opens the booking with %s", async (name, search) => {
+      const user = userEvent.setup();
+      renderHome({ isAuthenticated: false });
+
+      await user.click(screen.getByRole("button", { name: new RegExp(name) }));
+
+      expect(screen.getByTestId("booking-search")).toHaveTextContent(search);
+    });
+
+    it("no longer repeats the tiles as a second grid of photo cards", () => {
+      renderHome({ isAuthenticated: false });
+
+      expect(screen.queryByRole("heading", { name: "Our Services" })).not.toBeInTheDocument();
+      expect(screen.queryByText("Doctor & Nurse Home Visits")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("the task tiles", () => {
+    it("offers the eight things a visitor comes to do, under one heading", () => {
+      renderHome({ isAuthenticated: false });
+
+      const heading = screen.getByRole("heading", { name: "What can we help you with today?" });
+      const grid = heading.closest("section") as HTMLElement;
+      const labels = within(grid)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent);
+      expect(labels).toEqual([
+        "Video doctor consultation",
+        "Find a specialist",
+        "Mental health",
+        "Lab results review",
+        "Scan results review",
+        "Prescription review",
+        "Home care",
+        "Ambulance"
+      ]);
+    });
+
+    it("takes the ambulance tile to the ambulance request page", () => {
+      renderHome({ isAuthenticated: false });
+
+      expect(screen.getByRole("link", { name: "Ambulance" })).toHaveAttribute("href", "/book/home-care?care=ambulance");
+    });
+
+    it("puts our number (non-emergency) and a request button in the ambulance section, and no public emergency numbers", () => {
+      renderHome({ isAuthenticated: false });
+
+      const section = document.getElementById("ambulance") as HTMLElement;
+      expect(within(section).getByText(/Need an ambulance\? Book now, or call 0712 444 422/)).toBeInTheDocument();
+      expect(within(section).getByText("(non-emergency)")).toBeInTheDocument();
+      expect(within(section).getByRole("link", { name: "Call 0712 444 422" })).toHaveAttribute("href", "tel:+254712444422");
+      expect(within(section).queryByRole("link", { name: /999|112/ })).not.toBeInTheDocument();
+      expect(within(section).getByRole("link", { name: /Request an ambulance/ })).toHaveAttribute("href", "/book/home-care?care=ambulance");
+    });
   });
 });
