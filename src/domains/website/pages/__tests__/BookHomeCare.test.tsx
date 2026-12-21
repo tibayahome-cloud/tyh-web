@@ -575,6 +575,42 @@ describe("through a facility's page (?clinic=<link name>&service=<id>)", () => {
     expect(await screen.findByText(/A visit you book after signing in is not tied to Sample Clinic/)).toBeInTheDocument();
   });
 
+  it("shows no step that could book while Back returns to a clinic that is still loading", async () => {
+    const BackButton = () => {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={() => navigate(-1)}>
+          Browser back
+        </button>
+      );
+    };
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[PINNED_PATH]}>
+          <BookHomeCare />
+          <BackButton />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    await screen.findByText("Sample Clinic can reach you.");
+    api.fetchHomeCareCoverage.mockResolvedValue({ covered: true, service_id: "svc-wound", facilities: [CLINIC] });
+    await user.click(screen.getByRole("link", { name: "See other clinics" }));
+    await user.click(await screen.findByRole("button", { name: "Yes, come here" }));
+    await user.click(await screen.findByRole("button", { name: "Continue" }));
+    await screen.findByRole("heading", { name: "Who is the visit for?" });
+    // The clinic has to be fetched again (as after the cache expired) and does not answer yet.
+    client.removeQueries({ queryKey: ["public", "facility-page"] });
+    facility.fetchFacilityPage.mockReturnValue(new Promise(() => {}));
+
+    await user.click(screen.getByRole("button", { name: "Browser back" }));
+
+    expect(await screen.findByText("Loading the clinic…")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Who is the visit for?" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Text me a code|Request my visit/ })).not.toBeInTheDocument();
+  });
+
   it("chooses the service from a plain link with no facility", async () => {
     renderPage("/book/home-care?service=svc-wound");
 

@@ -104,9 +104,11 @@ export const BookHomeCare = () => {
   // Any change of pin (leaving it with "See other clinics" or "Find a clinic that does", or coming back to it with the
   // browser's Back) keeps the service and the place but not the answer about who reaches it, which was for the old
   // choice. Back to the place, where coverage is checked again, so a request never mixes one clinic with another's pin.
-  const lastPin = useRef(pinned?.id ?? null);
+  // Keyed on the clinic in the address as well as the loaded pin, so the change counts even before the clinic has loaded.
+  const pinKey = `${clinicSlug}|${pinned?.id ?? ""}`;
+  const lastPin = useRef(pinKey);
   useEffect(() => {
-    const now = pinned?.id ?? null;
+    const now = pinKey;
     if (lastPin.current === now) return;
     lastPin.current = now;
     setClinics([]);
@@ -118,7 +120,7 @@ export const BookHomeCare = () => {
     }
     setStep((current) => (current > 1 ? 1 : current));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on a change of pin only; service and list are read as they are then
-  }, [pinned?.id]);
+  }, [pinKey]);
 
   // A change of step moves the screen reader and the scroll to the new step, as the telemedicine page does.
   useEffect(() => {
@@ -197,7 +199,8 @@ export const BookHomeCare = () => {
           </p>
         )}
 
-        <div ref={region} role="region" aria-label={REGION_LABELS[done ? 4 : step]} tabIndex={-1} className="outline-none">
+        {/* While the clinic in the link is loading or failed, no step is shown: nothing can be booked without its pin. */}
+        <div ref={region} role="region" aria-label={REGION_LABELS[done ? 4 : step]} tabIndex={-1} className="outline-none" hidden={waitingForClinic && !done}>
           {done && result && service && ambulance && result.payment && !paid && (
             <PayStep result={result} phone={phoneUsed} onPaid={markPaid} />
           )}
@@ -251,7 +254,7 @@ export const BookHomeCare = () => {
           )}
         </div>
 
-        {!done && step > 0 && (
+        {!done && step > 0 && !waitingForClinic && (
           <button
             type="button"
             className="mt-4 min-h-[44px] font-semibold text-slate-600 underline underline-offset-2"
