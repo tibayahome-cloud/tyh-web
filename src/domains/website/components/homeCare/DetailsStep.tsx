@@ -28,6 +28,8 @@ type DetailsStepProps = {
   pinnedFacilityId?: string | null;
   /** How they reached that page (QR or link), for the facility's counts. Only sent with a pin. */
   source?: HomeCareLinkSource | null;
+  /** The pinned facility's name, to say plainly what signing in changes. */
+  pinnedName?: string | null;
 };
 
 type Problem = { message: string; callUs?: boolean; signIn?: boolean };
@@ -40,7 +42,8 @@ export const DetailsStep = ({
   onDone,
   ambulance = false,
   pinnedFacilityId = null,
-  source = null
+  source = null,
+  pinnedName = null
 }: DetailsStepProps) => {
   const pin = pinnedFacilityId ? { pinned_facility_id: pinnedFacilityId } : {};
   const [fullName, setFullName] = useState("");
@@ -210,6 +213,12 @@ export const DetailsStep = ({
                 {COMPANY_PHONE_DISPLAY}
               </a>{" "}
               if you cannot.
+            </p>
+          )}
+          {problem.signIn && pinnedName && (
+            <p className="mt-1">
+              A visit you book after signing in is not tied to {pinnedName}: it goes to the nearest clinic that visits you. To
+              book with {pinnedName}, call us.
             </p>
           )}
         </div>

@@ -553,6 +553,28 @@ describe("through a facility's page (?clinic=<link name>&service=<id>)", () => {
     expect(screen.queryByRole("heading", { name: "Where should we come?" })).not.toBeInTheDocument();
   });
 
+  it("treats a clinic answer with no facility in it as not available, and says so", async () => {
+    facility.fetchFacilityPage.mockResolvedValue({ ...SAMPLE, id: "" });
+    renderPage(PINNED_PATH);
+
+    expect(await screen.findByText(/The clinic in your link is not taking bookings here right now/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Book home care" })).toBeInTheDocument();
+  });
+
+  it("tells a visitor whose number has an account that a visit booked after signing in is not tied to the facility", async () => {
+    api.sendHomeCareCode.mockResolvedValue({ status: "sign_in", expires_in: 0, resend_after: 0 });
+    const user = userEvent.setup();
+    renderPage(PINNED_PATH);
+    await user.click(await screen.findByRole("button", { name: "Yes, come here" }));
+    await user.click(await screen.findByRole("button", { name: "Continue" }));
+    await user.type(await screen.findByLabelText(/Full name/), "Amina Wanjiru");
+    await user.type(screen.getByLabelText(/Phone number/), "0712345678");
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Text me a code" }));
+
+    expect(await screen.findByText(/A visit you book after signing in is not tied to Sample Clinic/)).toBeInTheDocument();
+  });
+
   it("chooses the service from a plain link with no facility", async () => {
     renderPage("/book/home-care?service=svc-wound");
 

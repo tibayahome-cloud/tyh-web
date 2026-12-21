@@ -60,9 +60,11 @@ export const BookHomeCare = () => {
         : null,
     [clinic]
   );
-  // Judged only while there is no clinic loaded: a background refresh that fails later keeps the clinic already shown.
-  const noClinicYet = Boolean(clinicSlug) && !clinicQuery.data;
-  const clinicGone = noClinicYet && clinicQuery.isError && isFacilityPageMissing(clinicQuery.error);
+  // Judged only while there is no usable clinic: a background refresh that fails later keeps the clinic already shown.
+  const noClinicYet = Boolean(clinicSlug) && !clinic;
+  // Not found, or an answer with no facility in it: either way this clinic cannot be booked through the link.
+  const clinicGone =
+    noClinicYet && ((clinicQuery.isError && isFacilityPageMissing(clinicQuery.error)) || (clinicQuery.isSuccess && !clinicQuery.data?.id));
   const clinicFailed = noClinicYet && clinicQuery.isError && !clinicGone;
   // Pending, not only loading: a request paused while offline is still waiting, and the booking must not start unpinned.
   const clinicPending = noClinicYet && clinicQuery.isPending;
@@ -240,6 +242,7 @@ export const BookHomeCare = () => {
               ambulance={ambulance}
               pinnedFacilityId={pinned?.id ?? null}
               source={pinned ? facilityArrivalSource(pinned.id) : null}
+              pinnedName={pinned?.name ?? null}
               onDone={(created, phone) => {
                 setResult(created);
                 setPhoneUsed(phone);
